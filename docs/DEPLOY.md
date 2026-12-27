@@ -46,6 +46,7 @@ it once the restore has proved good: `docker compose exec app sh -c 'rm /data/bo
 ## Mail and sign-up
 
 1. On the server, in `~/purisms-web`, make the mailbox with `deploy/mail-user.sh add` (never `setup email add`).
-2. Fill in `BOARDOM_SMTP_*` and `BOARDOM_MAIL_FROM` in `~/boardom/.env`, then `docker compose up -d`.
+2. `sh ~/boardom/deploy/set-mail.sh <mailbox> <outside address>` asks for its password, saves the settings and
+   sends a test mail. The settings before are kept in `.env.before-mail`.
 3. Set `BOARDOM_SIGNUP=open`, sign up with an outside address, and check that the mail passed SPF, DKIM and
    DMARC. Set it back to `closed` if not.

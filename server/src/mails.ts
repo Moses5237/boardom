@@ -27,3 +27,8 @@ export const passwordChanged = (origin: string): Mail => ({
   subject: 'Your Boardom password was changed',
   text: `Your password was changed, and your other browsers were logged out.\n\nIf it was not you, set a new one now: ${origin}/forgot\n`,
 });
+
+export const test: Mail = {
+  subject: 'Boardom test mail',
+  text: 'Boardom can send mail.\n',
+};
