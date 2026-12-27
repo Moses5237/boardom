@@ -35,7 +35,7 @@ From then on `~/boardom/deploy/` must stay in place: the shared Caddy reads its 
 
 ## Daily backup
 
-One line in the server's `crontab -e`, for 03:17 each night. The log holds only the last run:
+On since 2026-12-27: one line in the server's `crontab -e`, for 03:17 UTC each night. The log holds only the last run:
 
 `17 3 * * * sh $HOME/boardom/deploy/backup.sh >$HOME/boardom-backups/last-run.log 2>&1`
 
@@ -59,3 +59,5 @@ it once the restore has proved good: `docker compose exec app sh -c 'rm /data/bo
    sends a test mail. The settings before are kept in `.env.before-mail-<time>`.
 3. Set `BOARDOM_SIGNUP=open`, sign up with an outside address, and check that the mail passed SPF, DKIM and
    DMARC. Set it back to `closed` if not.
+
+Sign-up is open since 2026-12-27 22:45 UTC so that the owner can make an account. Then ask about closing it.
