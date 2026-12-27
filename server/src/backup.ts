@@ -20,11 +20,11 @@ function check(path: string): void {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     const result = db.prepare('PRAGMA integrity_check').get()?.['integrity_check'];
-    if (result !== 'ok') throw new Error(`${path} is damaged: ${String(result)}`);
+    if (result !== 'ok') throw new Error(`it is damaged: ${String(result)}`);
     const version = schemaVersion(db);
     // An empty file is a sound, empty database to SQLite.
-    if (version < 1) throw new Error(`${path} is not a Boardom backup`);
-    if (version > MIGRATIONS.length) throw new Error(`${path} is from a newer build: deploy that one first`);
+    if (version < 1) throw new Error('it is not a Boardom backup');
+    if (version > MIGRATIONS.length) throw new Error('it is from a newer build: deploy that one first');
   } finally {
     db.close();
   }
@@ -67,11 +67,20 @@ function refuseIfInUse(live: string): void {
   }
 }
 
+/** Plays in any log or unfinished journal beside the file, leaving one whole file. */
+function foldLogs(path: string): void {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('PRAGMA journal_mode = DELETE');
+  } finally {
+    db.close();
+  }
+}
+
 /** What the backup remembers as logged in may have been logged out since, perhaps because of a theft. */
 function endAccess(path: string, now: Date): void {
   const db = new DatabaseSync(path);
   try {
-    db.exec('PRAGMA journal_mode = DELETE');
     db.prepare('UPDATE sessions SET ended_at = ? WHERE ended_at IS NULL').run(now.getTime());
     db.exec('DELETE FROM email_codes');
   } finally {
@@ -100,7 +109,12 @@ export function restore(dataDir: string, from: string, now: Date): string | null
   try {
     removeAll(next);
     if (!copyAll(from, next).includes('')) throw new Error(`no such file: ${from}`);
-    check(next);
+    try {
+      foldLogs(next);
+      check(next);
+    } catch (err) {
+      throw new Error(`${from} can't be restored: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
     endAccess(next, now);
     let parts: string[];
     try {
