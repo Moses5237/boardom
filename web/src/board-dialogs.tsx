@@ -1,23 +1,30 @@
 import { useState } from 'react';
 import type { Board, Card, List } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
-import { call } from './api.ts';
+import { CallError } from './api.ts';
 import type { Actions } from './board-actions.ts';
-import { moveList, placeOf, removeList, renameList } from './board-state.ts';
-import type { Change } from './board-state.ts';
 import { DeleteButton, Dialog } from './dialog.tsx';
 import { Field, Form } from './form.tsx';
-import { go } from './navigation.ts';
 import { StatusSelect } from './status.tsx';
 import { strings } from './strings.ts';
 
-function TitleForm({ title, onSave }: { title: string; onSave: (title: string) => void }) {
+// Each action closes the dialog first and changes the board after, so the change decides on the focus.
+
+interface TitleFormProps {
+  title: string;
+  close: () => void;
+  onSave: (title: string) => void;
+}
+
+function TitleForm({ title, close, onSave }: TitleFormProps) {
   return (
     <Form
       submit={strings.save}
       onSubmit={(field) => {
         const wanted = field('title').trim();
-        if (wanted && wanted !== title) onSave(wanted);
+        if (!wanted) return Promise.reject(new CallError('bad_title', strings.enterTitle));
+        close();
+        if (wanted !== title) onSave(wanted);
         return Promise.resolve();
       }}
     >
@@ -63,58 +70,60 @@ export function CardDialog({ board, list, card, index, canEdit, actions, onClose
   const [listId, setListId] = useState(list.id);
   const [place, setPlace] = useState(index);
   const others = board.lists.find((l) => l.id === listId)?.cards.filter((c) => c.id !== card.id).length ?? 0;
-  if (!canEdit) {
-    return (
-      <Dialog title={card.title} onClose={onClose}>
-        <StatusSelect {...{ card, canEdit, actions }} />
-      </Dialog>
-    );
-  }
+  const at = Math.min(place, others);
   return (
     <Dialog title={card.title} onClose={onClose}>
-      <TitleForm
-        title={card.title}
-        onSave={(title) => {
-          actions.rename(card, title);
-          onClose();
-        }}
-      />
-      <h3>{strings.moveCard}</h3>
-      <Select
-        label={strings.list}
-        value={listId}
-        options={board.lists.map((l) => [l.id, l.title])}
-        onPick={(next) => {
-          setListId(next);
-          setPlace(next === list.id ? index : 0);
-        }}
-      />
-      <Select
-        label={strings.place}
-        value={String(Math.min(place, others))}
-        options={places(others + 1)}
-        onPick={(next) => {
-          setPlace(Number(next));
-        }}
-      />
-      <button
-        type="button"
-        onClick={() => {
-          actions.move(card.id, listId, Math.min(place, others));
-          onClose();
-        }}
-      >
-        {strings.move}
-      </button>
-      <h3>{strings.deleteCard}</h3>
-      <DeleteButton
-        label={strings.deleteCard}
-        question={strings.askCard(card.title)}
-        onDelete={() => {
-          actions.remove(card);
-          onClose();
-        }}
-      />
+      {(close) =>
+        canEdit ? (
+          <>
+            <TitleForm
+              title={card.title}
+              close={close}
+              onSave={(title) => {
+                actions.renameCard(card, title);
+              }}
+            />
+            <h3>{strings.moveCard}</h3>
+            <Select
+              label={strings.list}
+              value={listId}
+              options={board.lists.map((l) => [l.id, l.title])}
+              onPick={(next) => {
+                setListId(next);
+                setPlace(next === list.id ? index : 0);
+              }}
+            />
+            <Select
+              label={strings.place}
+              value={String(at)}
+              options={places(others + 1)}
+              onPick={(next) => {
+                setPlace(Number(next));
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                close();
+                actions.moveCard(card.id, listId, at);
+              }}
+            >
+              {strings.move}
+            </button>
+            <h3>{strings.deleteCard}</h3>
+            <DeleteButton
+              label={strings.deleteCard}
+              question={strings.askCard(card.title)}
+              onDelete={() => {
+                close();
+                actions.deleteCard(card);
+              }}
+            />
+          </>
+        ) : (
+          <StatusSelect {...{ card, canEdit, actions }} />
+        )
+      }
     </Dialog>
   );
 }
@@ -123,93 +132,80 @@ interface ListDialogProps {
   list: List;
   index: number;
   count: number;
-  change: Change;
+  actions: Actions;
   onClose: () => void;
 }
 
-export function ListDialog({ list, index, count, change, onClose }: ListDialogProps) {
+export function ListDialog({ list, index, count, actions, onClose }: ListDialogProps) {
   const [place, setPlace] = useState(index);
   const { id, title, cards } = list;
   return (
     <Dialog title={title} onClose={onClose}>
-      <TitleForm
-        title={title}
-        onSave={(wanted) => {
-          void change(
-            (b) => renameList(b, id, wanted),
-            () => call('PATCH', `lists/${id}`, { title: wanted }),
-          );
-          onClose();
-        }}
-      />
-      {count > 1 && (
+      {(close) => (
         <>
-          <h3>{strings.moveList}</h3>
-          <Select
-            label={strings.place}
-            value={String(place)}
-            options={places(count)}
-            onPick={(next) => {
-              setPlace(Number(next));
+          <TitleForm
+            title={title}
+            close={close}
+            onSave={(wanted) => {
+              actions.renameList(id, wanted);
             }}
           />
-          <button
-            type="button"
-            onClick={() => {
-              void change(
-                (b) => moveList(b, id, place),
-                (b) => call('POST', `lists/${id}/move`, placeOf(b.lists, id)),
-              );
-              onClose();
+          {count > 1 && (
+            <>
+              <h3>{strings.moveList}</h3>
+              <Select
+                label={strings.place}
+                value={String(place)}
+                options={places(count)}
+                onPick={(next) => {
+                  setPlace(Number(next));
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  if (place !== index) actions.moveList(id, title, place);
+                }}
+              >
+                {strings.move}
+              </button>
+            </>
+          )}
+          <h3>{strings.deleteList}</h3>
+          <DeleteButton
+            label={strings.deleteList}
+            question={
+              cards.length ? strings.askList(title, strings.cardCount(cards.length)) : strings.askEmptyList(title)
+            }
+            onDelete={() => {
+              close();
+              actions.deleteList(id, title);
             }}
-          >
-            {strings.move}
-          </button>
+          />
         </>
       )}
-      <h3>{strings.deleteList}</h3>
-      <DeleteButton
-        label={strings.deleteList}
-        question={cards.length ? strings.askList(title, strings.cardCount(cards.length)) : strings.askEmptyList(title)}
-        onDelete={() => {
-          onClose();
-          void change(
-            (b) => removeList(b, id),
-            () => call('DELETE', `lists/${id}`),
-          );
-        }}
-      />
     </Dialog>
   );
 }
 
-export function BoardDialog({ board, change, onClose }: { board: Board; change: Change; onClose: () => void }) {
+export function BoardDialog({ title, actions, onClose }: { title: string; actions: Actions; onClose: () => void }) {
   return (
     <Dialog title={strings.boardMenu} onClose={onClose}>
-      <TitleForm
-        title={board.title}
-        onSave={(title) => {
-          void change(
-            (b) => ({ ...b, title }),
-            () => call('PATCH', `boards/${board.id}`, { title }),
-          );
-          onClose();
-        }}
-      />
-      <h3>{strings.deleteBoard}</h3>
-      <DeleteButton
-        label={strings.deleteBoard}
-        question={strings.askBoard(board.title)}
-        onDelete={() => {
-          onClose();
-          void change(
-            (b) => b,
-            () => call('DELETE', `boards/${board.id}`),
-          ).then((ok) => {
-            if (ok) go('/', 'replace');
-          });
-        }}
-      />
+      {(close) => (
+        <>
+          <TitleForm title={title} close={close} onSave={actions.renameBoard} />
+          <h3>{strings.deleteBoard}</h3>
+          <DeleteButton
+            label={strings.deleteBoard}
+            question={strings.askBoard(title)}
+            onDelete={() => {
+              close();
+              actions.deleteBoard(title);
+            }}
+          />
+        </>
+      )}
     </Dialog>
   );
 }

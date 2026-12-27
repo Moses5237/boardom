@@ -44,9 +44,9 @@ export function signedIn(ctx: Ctx, req: FastifyRequest): SignedIn {
 }
 
 /** Refuses when there is a wait. */
-export function refuseFor(waitMs: number): void {
+export function refuseFor(waitMs: number, what = 'Too many tries.'): void {
   if (waitMs <= 0) return;
   const minutes = Math.ceil(waitMs / 60_000);
   const when = minutes === 1 ? 'in a minute' : `in ${minutes} minutes`;
-  throw new Refusal(429, 'too_many_tries', `Too many tries. Try again ${when}.`, waitMs);
+  throw new Refusal(429, 'too_many_tries', `${what} Try again ${when}.`, waitMs);
 }

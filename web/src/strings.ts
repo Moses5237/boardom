@@ -58,7 +58,8 @@ export const strings = {
   newListTitle: 'New list',
   newCardTitle: (list: string) => `New card in ${list}`,
   boardGone: 'This board does not exist, or you are not on it.',
-  noLists: 'No lists yet. Add the first one, such as To do.',
+  noLists: 'No lists yet.',
+  addFirstList: 'Add the first one, such as To do.',
   viewOnly: 'View only',
 
   title: 'Title',
@@ -82,6 +83,15 @@ export const strings = {
   statusSet: (title: string, status: string) => `${title}: ${status}.`,
   undo: 'Undo',
   undone: 'Undone.',
+
+  unsaved: (n: number) => (n === 1 ? '1 change is not saved yet.' : `${n} changes are not saved yet.`),
+  finishFirst: 'Some changes on your boards are not saved yet. Try again when the connection is back.',
+  notSaved: (what: string, why: string) => `Not saved: ${what}. ${why}`,
+  addingOf: (title: string) => `new “${title}”`,
+  movingOf: (title: string) => `moving “${title}”`,
+  renamingTo: (title: string) => `new title “${title}”`,
+  deletingOf: (title: string) => `deleting “${title}”`,
+  enterTitle: 'Enter a title.',
 
   deleteBoard: 'Delete board',
   deleteList: 'Delete list',

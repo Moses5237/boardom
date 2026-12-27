@@ -8,4 +8,6 @@ export const LIMITS = {
   boards: 100,
   lists: 100,
   cards: 500,
+  /** On a whole board, which is read and sent in one piece. */
+  boardCards: 2000,
 } as const;

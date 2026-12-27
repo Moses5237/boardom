@@ -195,8 +195,9 @@ test('hundreds of moves into the same gap keep the order right', async (t) => {
   for (let i = 0; i < 200; i++) {
     await ada.send('POST', `cards/${other}/move`, { listId: todo, prev: a, next: last });
     [last, other] = [other, last];
+    const order = (await ada.board(board)).lists[0]?.cards.map((card) => card.id);
+    assert.deepEqual(order, [a, last, other], `after move ${i + 1}`);
   }
-  assert.equal(await ada.look(board), 'Todo: a b c | Done:');
 });
 
 /** Every route under /api that is about boards, who may use it, and a request that would work. */
@@ -344,4 +345,60 @@ test('a database from any earlier version ends up like a new one, with its data'
     db.close();
   }
   fresh.close();
+});
+
+test('a title is kept as it is read back, and one that shows nothing is refused', async (t) => {
+  const { person } = setUp(t);
+  const ada = person('ada');
+  const { board, todo } = await filled(ada);
+  for (const title of ['\u0000', '\u200b', ' \u0007 ', '\u2066\u2069']) {
+    const { body } = await ada.send('POST', `lists/${todo}/cards`, { id: randomUUID(), title });
+    assert.equal(body.error, 'bad_title', JSON.stringify(title));
+  }
+  for (const [title, kept] of [
+    ['a\u0000b', 'ab'],
+    ['x\ud800', 'x\ufffd'],
+    ['👨‍👩‍👧', '👨‍👩‍👧'],
+    ['שלום', 'שלום'],
+  ] as const) {
+    const id = randomUUID();
+    const made = await ada.send<Card>('POST', `lists/${todo}/cards`, { id, title });
+    const read = (await ada.board(board)).lists[0]?.cards.find((c) => c.id === id);
+    assert.deepEqual([made.body.title, read?.title], [kept, kept]);
+  }
+});
+
+test('an id has one spelling', async (t) => {
+  const { person } = setUp(t);
+  const ada = person('ada');
+  const id = randomUUID();
+  for (const other of [id.toUpperCase().replace(/^./, 'A'), `urn:uuid:${id}`]) {
+    assert.equal((await ada.send('POST', 'boards', { id: other, title: 'x' })).body.error, 'bad_request');
+  }
+});
+
+test('one person can make 2000 things an hour; sending a saved one again is never refused', async (t) => {
+  const { person, clock, db } = setUp(t);
+  const ada = person('ada');
+  const { todo, a } = await filled(ada);
+  db.prepare('UPDATE rate_limits SET count = 2000').run();
+  const add = (id: string) => ada.send('POST', `lists/${todo}/cards`, { id, title: 'x' });
+  const refused = await add(randomUUID());
+  assert.deepEqual([refused.status, refused.body.error], [429, 'too_many_tries']);
+  assert.equal((await add(a)).status, 200);
+  clock.now += HOUR;
+  assert.equal((await add(randomUUID())).status, 201);
+});
+
+test('a whole board stops at its number of cards', async (t) => {
+  const { person, db } = setUp(t);
+  const ada = person('ada');
+  const { board, todo } = await filled(ada);
+  const insert = db.prepare("INSERT INTO cards VALUES (?, ?, 'x', 'waiting', 1, 0)");
+  for (let made = 3, list = ''; made < LIMITS.boardCards; made++) {
+    if (made % 400 === 3) list = await ada.make(`boards/${board}/lists`, 'more');
+    insert.run(randomUUID(), list);
+  }
+  const { body } = await ada.send('POST', `lists/${todo}/cards`, { id: randomUUID(), title: 'x' });
+  assert.equal(body.error, 'full');
 });

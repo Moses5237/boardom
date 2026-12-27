@@ -40,6 +40,7 @@ h1 {
 
 /* It takes the focus only to be read out; it is not a control. */
 h1:focus,
+dialog h2:focus,
 p:focus {
   outline: none;
 }
@@ -283,7 +284,8 @@ header {
 }
 
 /* Where a dragged card would land. */
-.card[data-edge]::after {
+.card[data-edge]::after,
+.list.end li:last-child::after {
   position: absolute;
   inset-inline: 0;
   height: 3px;
@@ -295,7 +297,7 @@ header {
   top: -0.375rem;
 }
 
-.card[data-edge='bottom']::after {
+.list.end li:last-child::after {
   bottom: -0.375rem;
 }
 
@@ -332,6 +334,11 @@ label.field select {
   width: 100%;
   margin-top: 0.25rem;
   font-weight: 400;
+}
+
+.quick-add input::placeholder {
+  color: var(--soft);
+  opacity: 1;
 }
 
 .quick-add input {

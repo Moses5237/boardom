@@ -20,11 +20,13 @@ import { refuseFor, Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
 import { HOUR, overLimit } from '../limits.ts';
 import type { Limit } from '../limits.ts';
+import { oneLine } from '../text.ts';
 
 /** Per person. Far above what anyone does by hand; it bounds what one account can store. */
 const CREATES: Limit = { scope: 'creates', max: 2000, windowMs: HOUR };
 
-const uuid = { type: 'string', format: 'uuid' };
+/** One spelling only, so the same id can't be written two ways. */
+const uuid = { type: 'string', pattern: '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' };
 const title = { type: 'string', maxLength: LIMITS.title };
 const status = { type: 'string', enum: ['waiting', 'working', 'done'] satisfies Status[] };
 const neighbour = { type: ['string', 'null'], maxLength: 36 };
@@ -44,14 +46,14 @@ interface ById {
   Params: { id: string };
 }
 
-/** One line, without spaces around it. */
 function readTitle(raw: string): string {
-  const clean = raw.replace(/\s+/g, ' ').trim();
+  const clean = oneLine(raw);
   if (!clean) throw new Refusal(400, 'bad_title', 'Enter a title.');
   return clean;
 }
 
-const full = (what: string, max: number) => new Refusal(409, 'full', `${what} can hold ${max} at most.`);
+const full = (what: string, max: number, of: string) =>
+  new Refusal(409, 'full', `${what} can hold ${max} ${of} at most.`);
 /** The id belongs to something else. A browser that makes its ids at random never gets here. */
 const taken = () => new Refusal(409, 'id_taken', 'That could not be added. Try again.');
 
@@ -59,8 +61,9 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { db } = ctx;
   const count = (sql: string, id: string) => (db.prepare(sql).get(id) as { n: number }).n;
 
+  /** Only for what is really made: sending again what was saved is never refused. */
   function limitCreates(userId: string): void {
-    refuseFor(overLimit(db, ctx.config.secret, CREATES, userId, ctx.now()));
+    refuseFor(overLimit(db, ctx.config.secret, CREATES, userId, ctx.now()), 'That was a lot in one hour.');
   }
 
   app.get('/api/boards', (req): BoardList => {
@@ -77,7 +80,6 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
     const userId = signedIn(ctx, req).user.id;
     const { id } = req.body;
     const wanted = readTitle(req.body.title);
-    limitCreates(userId);
     return tx(db, () => {
       const old = db.prepare('SELECT title FROM boards WHERE id = ?').get(id) as { title: string } | undefined;
       if (old) {
@@ -86,8 +88,9 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
         return { id, title: old.title, role };
       }
       if (count('SELECT count(*) AS n FROM board_members WHERE user_id = ?', userId) >= LIMITS.boards) {
-        throw full('An account', LIMITS.boards);
+        throw full('An account', LIMITS.boards, 'boards');
       }
+      limitCreates(userId);
       db.prepare('INSERT INTO boards (id, title, created_at) VALUES (?, ?, ?)').run(id, wanted, ctx.now());
       db.prepare("INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, 'owner')").run(id, userId);
       reply.code(201);
@@ -140,7 +143,6 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId } = access(ctx, req, 'board', req.params.id, 'editor');
       const { id } = req.body;
       const wanted = readTitle(req.body.title);
-      limitCreates(userId);
       return tx(db, () => {
         const at = boardOf(db, 'list', id);
         if (at !== null) {
@@ -148,9 +150,10 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
           return readList(id);
         }
         if (count('SELECT count(*) AS n FROM lists WHERE board_id = ?', boardId) >= LIMITS.lists) {
-          throw full('A board', LIMITS.lists);
+          throw full('A board', LIMITS.lists, 'lists');
         }
         const { position } = placeIn(db, 'lists', boardId, id, { prev: null, next: null });
+        limitCreates(userId);
         db.prepare('INSERT INTO lists (id, board_id, title, position) VALUES (?, ?, ?, ?)').run(
           id,
           boardId,
@@ -198,15 +201,17 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId } = access(ctx, req, 'list', listId, 'editor');
       const { id } = req.body;
       const wanted = readTitle(req.body.title);
-      limitCreates(userId);
       return tx(db, () => {
         const at = boardOf(db, 'card', id);
         if (at !== null) {
           if (at !== boardId) throw taken();
           return db.prepare('SELECT id, title, status FROM cards WHERE id = ?').get(id) as unknown as Card;
         }
+        const onBoard = 'SELECT count(*) AS n FROM cards c JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?';
+        if (count(onBoard, boardId) >= LIMITS.boardCards) throw full('A board', LIMITS.boardCards, 'cards');
         refuseFullList(listId);
         const { position } = placeIn(db, 'cards', listId, id, { prev: null, next: null });
+        limitCreates(userId);
         db.prepare('INSERT INTO cards (id, list_id, title, position, created_at) VALUES (?, ?, ?, ?, ?)').run(
           id,
           listId,
@@ -222,7 +227,7 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   function refuseFullList(listId: string): void {
     if (count('SELECT count(*) AS n FROM cards WHERE list_id = ?', listId) >= LIMITS.cards) {
-      throw full('A list', LIMITS.cards);
+      throw full('A list', LIMITS.cards, 'cards');
     }
   }
 

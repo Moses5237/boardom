@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardList, BoardSummary } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
 import { call, CallError } from './api.ts';
@@ -9,8 +9,8 @@ import { strings } from './strings.ts';
 export function Boards() {
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
   const [problem, setProblem] = useState('');
-  // Kept until the board is made, so sending it again after a lost answer makes no second one.
-  const [newId] = useState(() => crypto.randomUUID());
+  // The same title sent again after a lost answer keeps its id, so it makes no second board.
+  const tried = useRef({ id: '', title: '' });
 
   const load = useCallback(() => {
     call<BoardList>('GET', 'boards').then(
@@ -54,7 +54,9 @@ export function Boards() {
           <Form
             submit={strings.addBoard}
             onSubmit={async (field) => {
-              const made = await call<BoardSummary>('POST', 'boards', { id: newId, title: field('title') });
+              const title = field('title');
+              if (tried.current.title !== title) tried.current = { id: crypto.randomUUID(), title };
+              const made = await call<BoardSummary>('POST', 'boards', tried.current);
               go(`/b/${made.id}`);
             }}
           >

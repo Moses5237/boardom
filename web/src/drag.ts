@@ -1,6 +1,3 @@
-import { attachClosestEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge';
-import { extractClosestEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/extract-closest-edge';
-import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 import {
   draggable,
   dropTargetForElements,
@@ -11,65 +8,58 @@ import type { RefObject } from 'react';
 
 // Dragging cards. It only finds out where a card was dropped; the Move dialog does the same without it.
 
-export type Edge = 'top' | 'bottom' | null;
-
-/** Lets a card be dragged, and shows on which side of it another would land. */
-export function useDraggableCard(ref: RefObject<HTMLElement | null>, cardId: string, enabled: boolean) {
-  const [edge, setEdge] = useState<Edge>(null);
+/** Lets a card be dragged. True while it is. */
+export function useDraggableCard(ref: RefObject<HTMLElement | null>, cardId: string, enabled: boolean): boolean {
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
     const element = ref.current;
     if (!element || !enabled) return undefined;
-    return combine(
-      draggable({
-        element,
-        getInitialData: () => ({ cardId }),
-        onDragStart: () => {
-          setDragging(true);
-        },
-        onDrop: () => {
-          setDragging(false);
-        },
-      }),
-      dropTargetForElements({
-        element,
-        canDrop: ({ source }) => typeof source.data['cardId'] === 'string' && source.data['cardId'] !== cardId,
-        getData: ({ input }) =>
-          attachClosestEdge({ overCard: cardId }, { element, input, allowedEdges: ['top', 'bottom'] }),
-        onDrag: ({ self }) => {
-          setEdge(extractClosestEdge(self.data) as Edge);
-        },
-        onDragLeave: () => {
-          setEdge(null);
-        },
-        onDrop: () => {
-          setEdge(null);
-        },
-      }),
-    );
+    return draggable({
+      element,
+      getInitialData: () => ({ cardId }),
+      onDragStart: () => {
+        setDragging(true);
+      },
+      onDrop: () => {
+        setDragging(false);
+      },
+    });
   }, [ref, cardId, enabled]);
-  return { edge, dragging };
+  return dragging;
 }
 
-/** Lets cards be dropped on a list: below its last card, when not on a card. */
-export function useDroppableList(ref: RefObject<HTMLElement | null>, listId: string, enabled: boolean): boolean {
-  const [over, setOver] = useState(false);
+/** The card that one dropped at this height would come before; null for the end of the list. The dragged
+ *  card doesn't count, so dropping it where it was changes nothing. */
+function cardBelow(list: HTMLElement, y: number, dragged: unknown): string | null {
+  for (const element of list.querySelectorAll<HTMLElement>('[data-card]')) {
+    const { top, height } = element.getBoundingClientRect();
+    if (element.dataset['card'] !== dragged && y < top + height / 2) return element.dataset['card'] ?? null;
+  }
+  return null;
+}
+
+/** Lets cards be dropped anywhere on a list. While one is over it, `before` is where it would land. */
+export function useDroppableList(ref: RefObject<HTMLElement | null>, listId: string, enabled: boolean) {
+  const [over, setOver] = useState<{ before: string | null } | null>(null);
   useEffect(() => {
     const element = ref.current;
     if (!element || !enabled) return undefined;
+    const leave = () => {
+      setOver(null);
+    };
     return dropTargetForElements({
       element,
       canDrop: ({ source }) => typeof source.data['cardId'] === 'string',
-      getData: () => ({ overList: listId }),
-      onDragEnter: () => {
-        setOver(true);
+      getData: ({ input, source }) => ({
+        listId,
+        before: cardBelow(element, input.clientY, source.data['cardId']),
+      }),
+      onDrag: ({ self }) => {
+        const before = self.data['before'] as string | null;
+        setOver((old) => (old && old.before === before ? old : { before }));
       },
-      onDragLeave: () => {
-        setOver(false);
-      },
-      onDrop: () => {
-        setOver(false);
-      },
+      onDragLeave: leave,
+      onDrop: leave,
     });
   }, [ref, listId, enabled]);
   return over;
@@ -78,8 +68,7 @@ export function useDroppableList(ref: RefObject<HTMLElement | null>, listId: str
 export interface Drop {
   cardId: string;
   listId: string;
-  /** The card it was dropped on, and on which side; null for the end of the list. */
-  on: { cardId: string; edge: Edge } | null;
+  before: string | null;
 }
 
 export function useCardDrops(onDrop: (drop: Drop) => void): void {
@@ -88,16 +77,9 @@ export function useCardDrops(onDrop: (drop: Drop) => void): void {
       monitorForElements({
         onDrop: ({ source, location }) => {
           const { cardId } = source.data;
-          const targets = location.current.dropTargets;
-          const card = targets.find((target) => 'overCard' in target.data);
-          const listId = targets.find((target) => 'overList' in target.data)?.data['overList'];
+          const { listId, before } = location.current.dropTargets[0]?.data ?? {};
           if (typeof cardId !== 'string' || typeof listId !== 'string') return;
-          const on = card?.data['overCard'];
-          onDrop({
-            cardId,
-            listId,
-            on: card && typeof on === 'string' ? { cardId: on, edge: extractClosestEdge(card.data) as Edge } : null,
-          });
+          onDrop({ cardId, listId, before: typeof before === 'string' ? before : null });
         },
       }),
     [onDrop],

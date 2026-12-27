@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '../../shared/src/api.ts';
 import { call, CallError, logOut } from './api.ts';
+import { finishChanges } from './board-state.ts';
 import { Form, Page, PasswordField } from './form.tsx';
 import { strings } from './strings.ts';
 
@@ -15,6 +16,10 @@ export function Account({ user }: { user: User }) {
   async function leave(everywhere: boolean): Promise<void> {
     setProblem('');
     try {
+      if (!(await finishChanges())) {
+        setProblem(strings.finishFirst);
+        return;
+      }
       await logOut(everywhere);
     } catch (err) {
       setProblem(err instanceof CallError ? err.message : strings.unexpected);

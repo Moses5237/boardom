@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { oneLine } from '../text.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type {
   CodeSent,
@@ -97,7 +98,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       if (!config.signup) throw new Refusal(403, 'signup_closed', 'Boardom is not taking new accounts yet.');
       const address = readEmail(req.body.email);
       refuseWeak(req.body.password, address);
-      const fullName = req.body.name.trim();
+      const fullName = oneLine(req.body.name);
       if (!fullName) throw new Refusal(400, 'bad_name', 'Enter your name.');
       limitNetwork(req);
       refuseIfBusy();

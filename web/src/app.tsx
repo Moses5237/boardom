@@ -21,10 +21,14 @@ export function App() {
   const [state, setState] = useState<'opening' | 'open' | 'failed'>('opening');
 
   const [problem, setProblem] = useState('');
+  /** The page asked for before logging in. */
+  const [wanted, setWanted] = useState('/');
 
   const open = useCallback(() => {
     openSession().then(
-      () => {
+      (found) => {
+        const { pathname } = window.location;
+        if (!found && !SIGNED_OUT.has(pathname)) setWanted(pathname);
         setState('open');
       },
       (err: unknown) => {
@@ -36,10 +40,15 @@ export function App() {
   useEffect(open, [open]);
 
   const SignedOutPage = SIGNED_OUT.get(path);
-  const target = session ? (SignedOutPage ? '/' : path) : SignedOutPage ? path : '/login';
+  const target = session ? (SignedOutPage ? wanted : path) : SignedOutPage ? path : '/login';
   useEffect(() => {
     if (state === 'open') go(target, 'replace');
   }, [state, target]);
+
+  useEffect(() => {
+    // Only for the first log-in: the next person may be someone else.
+    if (session && target === wanted) setWanted('/');
+  }, [session, target, wanted]);
 
   if (state === 'opening') return <p role="status">{strings.loading}</p>;
   if (state === 'failed') {
@@ -76,7 +85,7 @@ function SignedInPage({ path, user }: { path: string; user: User }) {
   if (path === '/account') return <Account user={user} />;
   const boardId = /^\/b\/([\w-]{36})$/.exec(path)?.[1];
   // A new key: nothing of one board is left when another opens.
-  return boardId ? <BoardPage key={boardId} id={boardId} /> : <NoPage />;
+  return boardId ? <BoardPage key={boardId} id={boardId} userId={user.id} /> : <NoPage />;
 }
 
 function NoPage() {

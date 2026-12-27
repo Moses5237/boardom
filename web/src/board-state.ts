@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import type { Board, Card, List, Place } from '../../shared/src/api.ts';
-import { call, CallError } from './api.ts';
+import { call, CallError, currentSession, watchSession } from './api.ts';
+import type { Method } from './api.ts';
 import { strings } from './strings.ts';
 
-// What a change does to the board on screen. Each gives back a new board, and the same one when the
-// thing it is about has gone.
+// What a change does to a board. Each gives back a new board, and leaves alone what has gone. Doing one
+// twice is the same as once: a change is done again on top of a board that may have it already.
 
 export function findCard(board: Board, id: string): { list: List; card: Card; index: number } | null {
   for (const list of board.lists) {
@@ -17,7 +18,8 @@ export function findCard(board: Board, id: string): { list: List; card: Card; in
 
 const mapLists = (board: Board, change: (list: List) => List): Board => ({ ...board, lists: board.lists.map(change) });
 
-export const addList = (board: Board, list: List): Board => ({ ...board, lists: [...board.lists, list] });
+export const addList = (board: Board, list: List): Board =>
+  board.lists.some((l) => l.id === list.id) ? board : { ...board, lists: [...board.lists, list] };
 
 export const renameList = (board: Board, id: string, title: string): Board =>
   mapLists(board, (l) => (l.id === id ? { ...l, title } : l));
@@ -28,7 +30,9 @@ export const removeList = (board: Board, id: string): Board => ({
 });
 
 export const addCard = (board: Board, listId: string, card: Card): Board =>
-  mapLists(board, (l) => (l.id === listId ? { ...l, cards: [...l.cards, card] } : l));
+  findCard(board, card.id)
+    ? board
+    : mapLists(board, (l) => (l.id === listId ? { ...l, cards: [...l.cards, card] } : l));
 
 export const changeCard = (board: Board, id: string, change: Partial<Card>): Board =>
   mapLists(board, (l) => ({ ...l, cards: l.cards.map((c) => (c.id === id ? { ...c, ...change } : c)) }));
@@ -36,96 +40,247 @@ export const changeCard = (board: Board, id: string, change: Partial<Card>): Boa
 export const removeCard = (board: Board, id: string): Board =>
   mapLists(board, (l) => ({ ...l, cards: l.cards.filter((c) => c.id !== id) }));
 
-const insert = <T>(items: T[], item: T, index: number): T[] => [...items.slice(0, index), item, ...items.slice(index)];
+interface Item {
+  id: string;
+}
 
-/** `index` counts among the others: the place it has afterwards. */
-export function moveCard(board: Board, id: string, listId: string, index: number): Board {
+/** By the server's rule: after `prev`, else before `next`, else last. */
+function insert<T extends Item>(others: T[], item: T, { prev, next }: Place): T[] {
+  const [before, behind] = [others.findIndex((o) => o.id === prev), others.findIndex((o) => o.id === next)];
+  const at = before >= 0 ? before + 1 : behind >= 0 ? behind : others.length;
+  return [...others.slice(0, at), item, ...others.slice(at)];
+}
+
+export function moveCard(board: Board, id: string, listId: string, place: Place): Board {
   const found = findCard(board, id);
   if (!found || !board.lists.some((l) => l.id === listId)) return board;
   return mapLists(removeCard(board, id), (l) =>
-    l.id === listId ? { ...l, cards: insert(l.cards, found.card, index) } : l,
+    l.id === listId ? { ...l, cards: insert(l.cards, found.card, place) } : l,
   );
 }
 
-export function moveList(board: Board, id: string, index: number): Board {
+export function moveList(board: Board, id: string, place: Place): Board {
   const list = board.lists.find((l) => l.id === id);
-  return list ? { ...board, lists: insert(removeList(board, id).lists, list, index) } : board;
+  return list ? { ...board, lists: insert(removeList(board, id).lists, list, place) } : board;
 }
 
-/** The neighbours of something, which is how the server is told where it went. */
-export function placeOf(items: { id: string }[], id: string): Place {
-  const at = items.findIndex((item) => item.id === id);
-  return { prev: items[at - 1]?.id ?? null, next: items[at + 1]?.id ?? null };
+/** The place at `index`, counted among the others. */
+export function placeAt(items: Item[], id: string, index: number): Place {
+  const others = items.filter((item) => item.id !== id);
+  return { prev: others[index - 1]?.id ?? null, next: others[index]?.id ?? null };
 }
 
-export type Change = (apply: (board: Board) => Board, send: (board: Board) => Promise<unknown>) => Promise<boolean>;
+type Request = (method: Method, path: string, body?: object) => Promise<unknown>;
 
-/**
- * A board, and a way to change it. A change shows at once and is sent in the background, one at a time
- * and in order. When one is refused, the message says why and the board is fetched again.
- */
-export function useBoard(id: string) {
-  const [board, setBoard] = useState<Board | null>(null);
-  const [problem, setProblem] = useState<CallError | null>(null);
-  const latest = useRef<Board | null>(null);
-  const queue = useRef(Promise.resolve());
-  const waiting = useRef(0);
-  const stale = useRef(false);
-
-  const show = useCallback((next: Board) => {
-    latest.current = next;
-    setBoard(next);
-  }, []);
-
-  const load = useCallback(async () => {
-    try {
-      const fresh = await call<Board>('GET', `boards/${id}`);
-      // A change made meanwhile isn't in this answer; the board is fetched again after it.
-      if (waiting.current > 0) return;
-      stale.current = false;
-      show(fresh);
-    } catch (err) {
-      setProblem(asCallError(err));
-    }
-  }, [id, show]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const change: Change = useCallback(
-    (apply, send) => {
-      if (!latest.current) return Promise.resolve(false);
-      const next = apply(latest.current);
-      show(next);
-      setProblem(null);
-      waiting.current++;
-      const result = queue.current.then(async () => {
-        try {
-          await send(next);
-          return true;
-        } catch (err) {
-          stale.current = true;
-          setProblem(asCallError(err));
-          return false;
-        } finally {
-          waiting.current--;
-          if (stale.current && waiting.current === 0) await load();
-        }
-      });
-      queue.current = result.then(() => undefined);
-      return result;
-    },
-    [load, show],
-  );
-
-  const retry = useCallback(() => {
-    setProblem(null);
-    void load();
-  }, [load]);
-
-  return { board, problem, change, retry };
+interface Change {
+  /** What it is, for when it is refused. */
+  label: string;
+  apply: (board: Board) => Board;
+  send: (request: Request) => Promise<unknown>;
 }
+
+interface Waiting extends Change {
+  settle: (saved: boolean) => void;
+}
+
+interface BoardState {
+  /** The board as the person left it, with what is still to be saved. */
+  board: Board | null;
+  gone: boolean;
+  /** Why loading or saving has stopped; `retry` goes on. */
+  problem: string;
+  /** Changes the server turned down, each with the reason. */
+  refused: string[];
+  unsaved: number;
+}
+
+/** Nothing is wrong with the change itself: it is kept, to be sent again. */
+const PASSING = new Set(['offline', 'busy', 'too_many_tries', 'unexpected']);
 
 const asCallError = (err: unknown) =>
   err instanceof CallError ? err : new CallError('unexpected', strings.unexpected);
+
+/**
+ * One person's copy of one board. A change shows at once and is sent in the background, one at a time and
+ * in order. It outlives the page, so going elsewhere in the app loses nothing.
+ */
+export class BoardStore {
+  state: BoardState = { board: null, gone: false, problem: '', refused: [], unsaved: 0 };
+  readonly userId: string;
+  private readonly id: string;
+  private readonly watchers = new Set<() => void>();
+  /** What the server has. */
+  private saved: Board | null = null;
+  private waiting: Waiting[] = [];
+  private running: Promise<void> | null = null;
+  private loads = 0;
+  private sent = 0;
+  private closed = false;
+
+  constructor(id: string, userId: string) {
+    this.id = id;
+    this.userId = userId;
+  }
+
+  readonly watch = (changed: () => void) => {
+    this.watchers.add(changed);
+    return () => {
+      this.watchers.delete(changed);
+    };
+  };
+
+  private show(what: Partial<BoardState> = {}): void {
+    const board = this.saved && this.waiting.reduce((b, change) => change.apply(b), this.saved);
+    this.state = { ...this.state, ...what, board, unsaved: this.waiting.length };
+    for (const changed of this.watchers) changed();
+  }
+
+  private readonly request: Request = (method, path, body) => call(method, path, body, this.userId);
+
+  async load(): Promise<void> {
+    const mine = ++this.loads;
+    const { sent } = this;
+    try {
+      const fresh = (await this.request('GET', `boards/${this.id}`)) as Board;
+      if (this.closed || mine !== this.loads) return;
+      // This answer may be from before a change that has been saved since.
+      if (sent !== this.sent) {
+        await this.load();
+        return;
+      }
+      this.saved = fresh;
+      this.show(this.waiting.length ? {} : { problem: '' });
+    } catch (err) {
+      if (this.closed || mine !== this.loads) return;
+      const { code, message } = asCallError(err);
+      if (code !== 'not_found') {
+        this.show({ problem: message });
+        return;
+      }
+      this.saved = null;
+      this.giveUp();
+      this.show({ gone: true });
+    }
+  }
+
+  /** True once it is saved, false if it was turned down. */
+  change(change: Change): Promise<boolean> {
+    return new Promise((settle) => {
+      if (!this.saved || this.closed) {
+        settle(false);
+        return;
+      }
+      this.waiting.push({ ...change, settle });
+      this.show();
+      // While stopped by a problem, it waits with the others.
+      if (!this.state.problem) void this.send();
+    });
+  }
+
+  private send(): Promise<void> {
+    this.running ??= this.sendAll().finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  private async sendAll(): Promise<void> {
+    let refused = false;
+    for (let next = this.waiting[0]; next; next = this.waiting[0]) {
+      let problem: CallError | null = null;
+      try {
+        await next.send(this.request);
+      } catch (err) {
+        problem = asCallError(err);
+      }
+      // Given up meanwhile: the board is gone, or someone else is logged in.
+      if (this.closed || this.waiting[0] !== next) return;
+      if (problem && PASSING.has(problem.code)) {
+        this.show({ problem: problem.message });
+        return;
+      }
+      this.waiting.shift();
+      this.sent++;
+      if (problem) refused = true;
+      else if (this.saved) this.saved = next.apply(this.saved);
+      this.show(
+        problem ? { refused: [...this.state.refused, strings.notSaved(next.label, problem.message)] } : undefined,
+      );
+      next.settle(!problem);
+    }
+    if (refused) await this.load();
+  }
+
+  /** Sends what is waiting, then fetches the board. */
+  async retry(): Promise<void> {
+    if (await this.finish()) await this.load();
+  }
+
+  /** Whether everything is saved, after trying. */
+  async finish(): Promise<boolean> {
+    if (!this.waiting.length) return true;
+    if (this.state.problem) this.show({ problem: '' });
+    await this.send();
+    return !this.waiting.length;
+  }
+
+  readonly forgetRefused = () => {
+    this.show({ refused: [] });
+  };
+
+  private giveUp(): void {
+    const dropped = this.waiting;
+    this.waiting = [];
+    for (const { settle } of dropped) settle(false);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.giveUp();
+  }
+}
+
+const stores = new Map<string, BoardStore>();
+
+/** What one person did is never sent as another. */
+watchSession(() => {
+  const now = currentSession()?.user.id;
+  for (const [id, store] of stores) {
+    if (store.userId === now) continue;
+    store.close();
+    stores.delete(id);
+  }
+});
+
+window.addEventListener('beforeunload', (e) => {
+  if ([...stores.values()].some((store) => store.state.unsaved > 0)) e.preventDefault();
+});
+
+/** Whether every change on every board is saved, after trying. */
+export async function finishChanges(): Promise<boolean> {
+  const all = await Promise.all([...stores.values()].map((store) => store.finish()));
+  return all.every(Boolean);
+}
+
+export function forgetBoard(id: string): void {
+  stores.get(id)?.close();
+  stores.delete(id);
+}
+
+function storeOf(id: string, userId: string): BoardStore {
+  let store = stores.get(id);
+  if (!store) {
+    store = new BoardStore(id, userId);
+    stores.set(id, store);
+  }
+  return store;
+}
+
+export function useBoard(id: string, userId: string): BoardStore {
+  const store = storeOf(id, userId);
+  useSyncExternalStore(store.watch, () => store.state);
+  useEffect(() => {
+    void store.load();
+  }, [store]);
+  return store;
+}

@@ -18,7 +18,7 @@ function csrf(): string {
   return pair?.slice(CSRF_COOKIE.length + 1) ?? '';
 }
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 async function send<T>(method: Method, path: string, body?: object, accessToken?: string): Promise<T> {
   let res: Response;
@@ -59,20 +59,20 @@ export function watchSession(changed: () => void): () => void {
 
 const userId = () => session?.user.id ?? null;
 
-export function setSession(next: Session | null): void {
+export function setSession(next: Session | null, tell = true): void {
   const before = userId();
   session = next;
   for (const changed of watchers) changed();
-  if (userId() !== before) tabs.postMessage(userId());
+  if (tell && userId() !== before) tabs.postMessage(userId());
 }
 
 /** Tells the other tabs who is logged in now, by id, so none keeps showing someone who has left. */
 const tabs = new BroadcastChannel('boardom-session');
 tabs.onmessage = ({ data }: MessageEvent<string | null>) => {
   if (data === userId()) return;
-  // The shared cookie says who it is. When that can't be asked, show nobody.
+  // The shared cookie says who it is. When that can't be asked, show nobody; the other tabs may know better.
   renew(session?.accessToken).catch(() => {
-    setSession(null);
+    setSession(null, false);
   });
 };
 
@@ -105,11 +105,10 @@ async function renew(refused?: string): Promise<Session | null> {
 
 export const openSession = () => renew();
 
-/** A request as the signed-in person. */
-export async function call<T = undefined>(method: Method, path: string, body?: object): Promise<T> {
-  const asked = userId();
+/** A request as the signed-in person, or as `asked` when it is about something done earlier. */
+export async function call<T = undefined>(method: Method, path: string, body?: object, asked = userId()): Promise<T> {
   /** Someone else may have logged in on another tab: what one person did is never sent as another. */
-  const same = (now: Session | null) => (now && (asked === null || now.user.id === asked) ? now : null);
+  const same = (now: Session | null) => (now?.user.id === asked ? now : null);
   const first = same(await renew());
   if (!first) throw new CallError('signed_out', strings.unexpected);
   try {

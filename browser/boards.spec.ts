@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { button, checkAccessible, field, heading, signUp } from './pages.ts';
+import { button, checkAccessible, field, heading, PASSWORD, signUp } from './pages.ts';
 import { startServer } from './server.ts';
 
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -75,19 +75,71 @@ test('cards are dragged within a list and to another, and stay there', async ({ 
   await expectCards(page, 'Shop', ['milk']);
 });
 
-test('a card is moved with the keyboard alone, and the move undone', async ({ page }) => {
+/** Presses Tab until the focus is there, as a person without a mouse does. */
+async function tabTo(page: Page, target: Locator): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    if (await target.evaluate((e) => e === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  await expect(target).toBeFocused();
+}
+
+test('a card is moved with the keyboard alone, and the move undone with Ctrl+Z', async ({ page }) => {
   await makeBoard(page);
-  await button(page, 'bread').focus();
+  await heading(page, 'Home').focus();
+  await tabTo(page, button(page, 'bread'));
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'bread' });
-  await dialog.getByLabel('List').selectOption({ label: 'Shop' });
-  await button(page, 'Move').focus();
+  await tabTo(page, dialog.getByLabel('List'));
+  await page.keyboard.press('S');
+  await expect(dialog.getByLabel('List').locator('option:checked')).toHaveText('Shop');
+  await tabTo(page, button(page, 'Move'));
   await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
   await expectCards(page, 'Shop', ['bread']);
-  await button(page, 'Undo').click();
+  await expect(button(page, 'bread')).toBeFocused();
+  await expect(button(page, 'Undo')).toBeVisible();
+  await page.keyboard.press('Control+z');
   await expect(page.getByText('Undone.')).toBeVisible();
+  await expect(button(page, 'bread')).toBeFocused();
+  await page.reload();
   await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
+});
+
+test('the focus stays by the card after renaming, deleting and cancelling', async ({ page }) => {
+  await makeBoard(page);
+  await button(page, 'bread').click();
+  await field(page, 'Title').fill('   ');
+  await button(page, 'Save').click();
+  await expect(page.getByText('Enter a title.')).toBeVisible();
+  await field(page, 'Title').fill('rolls');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(button(page, 'rolls')).toBeFocused();
+  await button(page, 'rolls').click();
+  await button(page, 'Delete card').click();
+  await button(page, 'Cancel').click();
+  await expect(button(page, 'Delete card')).toBeFocused();
+  await button(page, 'Delete card').click();
+  await button(page, 'Delete').click();
+  await expectCards(page, 'To do', ['milk', 'eggs']);
+  await expect(button(page, 'eggs')).toBeFocused();
+});
+
+test('a card dropped back on itself, or beside itself, stays where it is', async ({ page }) => {
+  await makeBoard(page);
+  const box = await card(page, 'milk').boundingBox();
+  if (!box) throw new Error('no card');
+  // On itself, then in the gap just below it.
+  for (const y of [box.y + 30, box.y + box.height + 3]) {
+    await page.mouse.move(box.x + 60, box.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 80, box.y + box.height + 60, { steps: 5 });
+    await page.mouse.move(box.x + 60, y, { steps: 5 });
+    await page.mouse.up();
+    await expect(page.locator('[data-dragging]')).toHaveCount(0);
+    await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
+  }
   await page.reload();
   await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
 });
@@ -106,22 +158,29 @@ test('a refused change goes back, says why, and gives the typed title back', asy
   const refusal = { status: 409, json: { error: 'full', message: 'A list can hold 500 at most.' } };
   await page.route('**/api/lists/*/cards', (route) => route.fulfill(refusal));
   await quickAdd(page, 'New card in Shop', 'cheese');
-  await expect(page.getByText('A list can hold 500 at most.')).toBeVisible();
+  await expect(page.getByText('Not saved: new “cheese”. A list can hold 500 at most.')).toBeVisible();
   await expect(field(page, 'New card in Shop')).toHaveValue('cheese');
   await expect(list(page, 'Shop').getByRole('listitem')).toHaveCount(0);
 });
 
-test('a card added while the connection is down can be added again', async ({ page }) => {
+test('changes made while the connection is down are kept, and all sent by Try again', async ({ page }) => {
   await makeBoard(page);
   await page.route('**/api/**', (route) => route.abort());
-  await quickAdd(page, 'New card in Shop', 'cheese');
-  await expect(page.getByText('Cannot reach Boardom. Check your connection.')).toBeVisible();
-  await expect(field(page, 'New card in Shop')).toHaveValue('cheese');
+  for (const title of ['cheese', 'jam', 'tea']) await quickAdd(page, 'New card in Shop', title);
+  await status(page, 'milk').selectOption('done');
+  await expect(page.getByText('4 changes are not saved yet.')).toBeVisible();
+  // Going elsewhere in the app and back loses nothing, and logging out waits.
+  await page.getByRole('link', { name: 'Account' }).click();
+  await button(page, 'Log out').click();
+  await expect(page.getByText('Some changes on your boards are not saved yet.')).toBeVisible();
+  await page.goBack();
+  await expectCards(page, 'Shop', ['cheese', 'jam', 'tea']);
   await page.unroute('**/api/**');
-  await button(page, 'Try again').click();
-  await expect(list(page, 'Shop').getByRole('listitem')).toHaveCount(0);
-  await field(page, 'New card in Shop').press('Enter');
-  await expectCards(page, 'Shop', ['cheese']);
+  // The status was changed last, so it is sent last.
+  await settled(page, () => button(page, 'Try again').click(), '/api/cards/');
+  await page.reload();
+  await expectCards(page, 'Shop', ['cheese', 'jam', 'tea']);
+  await expect(status(page, 'milk')).toHaveValue('done');
 });
 
 test('renaming, ordering and deleting lists; deleting asks and says how many cards go', async ({ page }) => {
@@ -169,16 +228,29 @@ test('the boards, a board and its dialogs pass the accessibility rules on a smal
   await checkAccessible(page);
 });
 
-test('a card whose answer was lost is not made twice when added again', async ({ page }) => {
+test('a card whose answer was lost is not made twice by Try again', async ({ page }) => {
   await makeBoard(page);
   await page.route('**/api/lists/*/cards', async (route) => {
     await route.fetch();
     await route.abort();
   });
   await quickAdd(page, 'New card in Shop', 'cheese');
-  await expect(field(page, 'New card in Shop')).toHaveValue('cheese');
+  await expect(page.getByText('1 change is not saved yet.')).toBeVisible();
   await page.unroute('**/api/lists/*/cards');
-  await settled(page, () => field(page, 'New card in Shop').press('Enter'), '/cards');
+  await settled(page, () => button(page, 'Try again').click(), '/cards');
   await page.reload();
   await expectCards(page, 'Shop', ['cheese']);
+});
+
+test('a link to a board opens it after logging in', async ({ page }) => {
+  await makeBoard(page);
+  const address = page.url();
+  await page.getByRole('link', { name: 'Account' }).click();
+  await button(page, 'Log out').click();
+  await expect(heading(page, 'Log in')).toBeVisible();
+  await page.goto(address);
+  await field(page, 'Email').fill('ada@example.org');
+  await field(page, 'Password').fill(PASSWORD);
+  await button(page, 'Log in').click();
+  await expect(heading(page, 'Home')).toBeVisible();
 });
