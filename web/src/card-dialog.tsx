@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Actions } from './board-actions.ts';
-import type { Board, BoardStore, Card, List } from './board-state.ts';
+import type { Board, Card, List } from './board-changes.ts';
+import type { BoardStore } from './board-store.ts';
 import { Chip, Due } from './card-facts.tsx';
 import { Checklist } from './checklist.tsx';
 import { DescriptionForm } from './description.tsx';

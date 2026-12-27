@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '../../shared/src/api.ts';
-import { call, CallError, logOut } from './api.ts';
-import { finishChanges } from './board-state.ts';
-import { Form, Page, PasswordField } from './form.tsx';
+import { call, logOut, setSession } from './api.ts';
+import { CallError } from './call-error.ts';
+import { finishChanges, forgetEverything } from './board-state.ts';
+import { Form, Link, Page, PasswordField } from './form.tsx';
 import { strings } from './strings.ts';
 
 export function Account({ user }: { user: User }) {
@@ -56,6 +57,22 @@ export function Account({ user }: { user: User }) {
       <p role="status" ref={status} tabIndex={-1}>
         {saved && strings.passwordSaved}
       </p>
+      <h2>{strings.deleteAccount}</h2>
+      <p>{strings.deleteAccountNote}</p>
+      <Form
+        submit={strings.deleteAccount}
+        danger
+        onSubmit={async (field) => {
+          await call('POST', 'account/delete', { current: field('current') });
+          forgetEverything();
+          setSession(null);
+        }}
+      >
+        <PasswordField label={strings.passwordToDelete} name="current" show={strings.showPasswordToDelete} />
+      </Form>
+      <nav>
+        <Link to="/privacy">{strings.privacy}</Link>
+      </nav>
     </Page>
   );
 }

@@ -297,6 +297,7 @@ test('every board route lets in only the roles it should; to a stranger the boar
     'GET /api/boards',
     'POST /api/boards',
     'POST /api/account/password',
+    'POST /api/account/delete',
   ];
   const covered = [...MATRIX.map((m) => m.route), ...open];
   const missing = routes.filter((r) => / \/api\//.test(r) && !/^HEAD| \/api\/auth\//.test(r) && !covered.includes(r));

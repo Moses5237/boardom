@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardList, BoardSummary } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
-import { call, CallError } from './api.ts';
+import { call } from './api.ts';
+import { CallError } from './call-error.ts';
 import { Field, Form, Link, Page } from './form.tsx';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';

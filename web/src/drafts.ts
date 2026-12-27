@@ -9,13 +9,21 @@ export interface Draft {
 }
 
 const PREFIX = 'boardom-draft:';
-const keyOf = (userId: string, cardId: string) => `${PREFIX}${userId}:${cardId}`;
+const keyOf = (userId: string, boardId: string, cardId: string) => `${PREFIX}${userId}:${boardId}:${cardId}`;
 
 const keys = () => Object.keys(sessionStorage).filter((key) => key.startsWith(PREFIX));
 
-export function readDraft(userId: string, cardId: string): Draft | null {
+/** The cards of a board that have one. */
+export function draftsOn(userId: string, boardId: string): string[] {
+  const start = keyOf(userId, boardId, '');
+  return keys()
+    .filter((key) => key.startsWith(start))
+    .map((key) => key.slice(start.length));
+}
+
+export function readDraft(userId: string, boardId: string, cardId: string): Draft | null {
   try {
-    const found = JSON.parse(sessionStorage.getItem(keyOf(userId, cardId)) ?? 'null') as Partial<Draft> | null;
+    const found = JSON.parse(sessionStorage.getItem(keyOf(userId, boardId, cardId)) ?? 'null') as Partial<Draft> | null;
     return typeof found?.text === 'string' && typeof found.revision === 'number'
       ? { text: found.text, revision: found.revision }
       : null;
@@ -24,20 +32,24 @@ export function readDraft(userId: string, cardId: string): Draft | null {
   }
 }
 
-export function keepDraft(userId: string, cardId: string, draft: Draft | null): void {
+export function keepDraft(userId: string, boardId: string, cardId: string, draft: Draft | null): void {
   try {
-    if (draft) sessionStorage.setItem(keyOf(userId, cardId), JSON.stringify(draft));
-    else sessionStorage.removeItem(keyOf(userId, cardId));
+    if (draft) sessionStorage.setItem(keyOf(userId, boardId, cardId), JSON.stringify(draft));
+    else sessionStorage.removeItem(keyOf(userId, boardId, cardId));
   } catch {
     // No room, or storage is switched off: the text is still in the box.
   }
+}
+
+export function dropAllDrafts(): void {
+  for (const key of keys()) sessionStorage.removeItem(key);
 }
 
 /** Another person on this tab doesn't get them. */
 watchSession(() => {
   const now = currentSession()?.user.id;
   if (now === undefined) return;
-  for (const key of keys()) if (!key.startsWith(keyOf(now, ''))) sessionStorage.removeItem(key);
+  for (const key of keys()) if (!key.startsWith(`${PREFIX}${now}:`)) sessionStorage.removeItem(key);
 });
 
 // They end with the tab.

@@ -70,6 +70,11 @@ export interface PasswordRequest {
   password: string;
 }
 
+/** POST /api/account/delete. 409 `sole_owner` when a board would be left to others without an owner. */
+export interface DeleteAccountRequest {
+  current: string;
+}
+
 // Boards. Whatever a person makes carries an id its browser chose, so sending it again makes nothing twice.
 
 export type Role = 'owner' | 'editor' | 'viewer';

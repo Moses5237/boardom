@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { oneLine } from '../text.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type {
   CodeSent,
   ConfirmRequest,
+  DeleteAccountRequest,
   LoginRequest,
   PasswordRequest,
   ResetConfirmRequest,
@@ -21,10 +21,11 @@ import { refuseFor, Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
 import { clearLoginWait, DAY, HOUR, loginWait, MINUTE, network, overLimit } from '../limits.ts';
 import type { Limit, Who } from '../limits.ts';
-import { alreadySignedUp, passwordChanged, resetCode, signupCode } from '../mails.ts';
+import { accountDeleted, alreadySignedUp, passwordChanged, resetCode, signupCode } from '../mails.ts';
 import { Busy, checkPassword, needsRehash, passwordProblem, refuseIfBusy } from '../passwords.ts';
 import { endByRefresh, endSessions, refresh, startSession } from '../sessions.ts';
 import type { Issued } from '../sessions.ts';
+import { oneLine } from '../text.ts';
 
 /** Per network, over everything that checks a password or a code, or sends mail. */
 const PER_NETWORK: Limit = { scope: 'network', max: 60, windowMs: 15 * MINUTE };
@@ -91,11 +92,15 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     return issued.session;
   }
 
+  function refuseIfClosed(): void {
+    if (!config.signup) throw new Refusal(403, 'signup_closed', 'Boardom is not taking new accounts yet.');
+  }
+
   app.post<{ Body: SignupRequest }>(
     '/api/auth/signup',
     body({ email, password, name }),
     async (req, reply): Promise<CodeSent> => {
-      if (!config.signup) throw new Refusal(403, 'signup_closed', 'Boardom is not taking new accounts yet.');
+      refuseIfClosed();
       const address = readEmail(req.body.email);
       refuseWeak(req.body.password, address);
       const fullName = oneLine(req.body.name);
@@ -114,6 +119,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
   );
 
   app.post<{ Body: ConfirmRequest }>('/api/auth/confirm', body({ id, code }), async (req, reply): Promise<Session> => {
+    // Also for a code that was mailed before it closed.
+    refuseIfClosed();
     limitNetwork(req);
     const now = ctx.now();
     const issued = tx(db, () => {
@@ -236,6 +243,20 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     },
   );
 
+  const wrongPassword = () => new Refusal(400, 'wrong_password', 'The current password is wrong.');
+
+  /** For what a stolen session alone must not do. */
+  async function askPassword(user: User, sessionId: string, given: string): Promise<UserRow> {
+    // Counted for this session: it bounds a thief's guesses, and a stranger's wrong log-ins don't count.
+    const who: Who = { kind: 'session', id: sessionId };
+    refuseIfBusy();
+    refuseFor(loginWait(db, secret, who, ctx.now()));
+    const row = userByEmail(user.email);
+    if (!row || !(await checkPassword(given, row.password_hash))) throw wrongPassword();
+    clearLoginWait(db, secret, who);
+    return row;
+  }
+
   app.post<{ Body: PasswordRequest }>(
     '/api/account/password',
     body({ current: password, password }),
@@ -243,15 +264,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { user, sessionId } = signedIn(ctx, req);
       limitNetwork(req);
       refuseWeak(req.body.password, user.email);
-      // Counted for this session: it bounds a thief's guesses, and a stranger's wrong log-ins don't count.
-      const who: Who = { kind: 'session', id: sessionId };
-      refuseIfBusy();
-      refuseFor(loginWait(db, secret, who, ctx.now()));
-      const row = userByEmail(user.email);
-      if (!row || !(await checkPassword(req.body.current, row.password_hash))) {
-        throw new Refusal(400, 'wrong_password', 'The current password is wrong.');
-      }
-      clearLoginWait(db, secret, who);
+      const row = await askPassword(user, sessionId, req.body.current);
       refuseIfBusy();
       refuseFor(overLimit(db, secret, CHANGES_PER_DAY, user.id, ctx.now()));
       const passwordHash = await ctx.hash(req.body.password);
@@ -265,9 +278,44 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         dropCodes(db, 'reset', user.email);
         return true;
       });
-      if (!changed) throw new Refusal(400, 'wrong_password', 'The current password is wrong.');
+      if (!changed) throw wrongPassword();
       ctx.mail(user.email, passwordChanged(config.origin));
       return reply.code(204).send();
     },
   );
+
+  app.post<{ Body: DeleteAccountRequest }>('/api/account/delete', body({ current: password }), async (req, reply) => {
+    const { user, sessionId } = signedIn(ctx, req);
+    limitNetwork(req);
+    const row = await askPassword(user, sessionId, req.body.current);
+    tx(db, () => {
+      // Changed while this one was being checked.
+      if (userByEmail(user.email)?.password_hash !== row.password_hash) throw wrongPassword();
+      const others = 'SELECT 1 FROM board_members o WHERE o.board_id = m.board_id AND o.user_id <> m.user_id';
+      const stuck = db
+        .prepare(
+          `SELECT b.title FROM board_members m JOIN boards b ON b.id = m.board_id
+             WHERE m.user_id = ? AND m.role = 'owner' AND EXISTS (${others})
+               AND NOT EXISTS (${others} AND o.role = 'owner') ORDER BY b.created_at LIMIT 1`,
+        )
+        .get(user.id) as { title: string } | undefined;
+      if (stuck) {
+        throw new Refusal(
+          409,
+          'sole_owner',
+          `Other people are on “${stuck.title}”, and you are its only owner. Delete that board first.`,
+        );
+      }
+      db.prepare(
+        `DELETE FROM boards WHERE id IN
+             (SELECT m.board_id FROM board_members m WHERE m.user_id = ? AND NOT EXISTS (${others}))`,
+      ).run(user.id);
+      for (const purpose of ['signup', 'reset'] as const) dropCodes(db, purpose, user.email);
+      for (const kind of ['address', 'known'] as const) clearLoginWait(db, secret, { kind, id: user.email });
+      db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+    });
+    clearCookies(reply);
+    ctx.mail(user.email, accountDeleted);
+    return reply.code(204).send();
+  });
 }

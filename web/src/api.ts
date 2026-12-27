@@ -1,15 +1,7 @@
 import type { ApiError, Session } from '../../shared/src/api.ts';
+import { CallError } from './call-error.ts';
+import type { Method } from './call-error.ts';
 import { strings } from './strings.ts';
-
-/** A refusal from the server, or `offline` when it couldn't be reached. */
-export class CallError extends Error {
-  readonly code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
-    this.code = code;
-  }
-}
 
 const CSRF_COOKIE = '__Host-boardom_csrf';
 
@@ -17,8 +9,6 @@ function csrf(): string {
   const pair = document.cookie.split('; ').find((c) => c.startsWith(`${CSRF_COOKIE}=`));
   return pair?.slice(CSRF_COOKIE.length + 1) ?? '';
 }
-
-export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 async function send<T>(method: Method, path: string, body?: object, accessToken?: string): Promise<T> {
   let res: Response;

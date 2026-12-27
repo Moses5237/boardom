@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ChecklistItem, ItemChange, Label, Place, Status } from '../../shared/src/api.ts';
-import { CallError } from './api.ts';
+import { CallError } from './call-error.ts';
 import {
   addCard,
   addItem,
@@ -8,7 +8,6 @@ import {
   changeCard,
   changeChecklist,
   findCard,
-  forgetBoard,
   moveCard,
   moveItem,
   moveList,
@@ -19,8 +18,10 @@ import {
   removeList,
   renameList,
   setLabel,
-} from './board-state.ts';
-import type { BoardStore, Card } from './board-state.ts';
+} from './board-changes.ts';
+import { forgetBoard } from './board-state.ts';
+import type { Card } from './board-changes.ts';
+import type { BoardStore } from './board-store.ts';
 import { keepDraft } from './drafts.ts';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';
@@ -53,7 +54,7 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
     });
   /** What was typed for cards that are gone goes too. */
   const dropDrafts = (cards: Card[]) => (saved: boolean) => {
-    if (saved) for (const { id } of cards) keepDraft(store.userId, id, null);
+    if (saved) for (const { id } of cards) keepDraft(store.userId, boardId, id, null);
   };
   /** Tells what was done once it is saved; a refusal has its own message. */
   const tellWhen = (saved: Promise<boolean>, news: News) => {

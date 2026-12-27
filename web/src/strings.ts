@@ -44,6 +44,51 @@ export const strings = {
   changePassword: 'Change password',
   changeNote: 'This logs out your other browsers.',
   passwordSaved: 'Password changed.',
+  deleteAccount: 'Delete account',
+  deleteAccountNote: 'Deletes your account and all your boards. This cannot be undone.',
+  passwordToDelete: 'Password to delete the account',
+  showPasswordToDelete: 'Show password to delete the account',
+
+  privacy: 'Privacy',
+  privacyText: [
+    {
+      title: 'What Boardom keeps',
+      text: [
+        'Your email address, your name and a scrambled form of your password that cannot be turned back into it.',
+        'What you put on your boards: titles, descriptions, dates, labels, checklists and status.',
+        'Which browsers are logged in, and for up to a day how often something was tried, to stop people guessing passwords.',
+      ],
+    },
+    {
+      title: 'Who can see it',
+      text: [
+        'Your boards are only for you. The people who run the server can reach the database when they repair it or restore a backup.',
+        'Nothing is sold, used for advertising or shared, except as needed to send you email.',
+      ],
+    },
+    {
+      title: 'Email',
+      text: [
+        'Boardom writes to you only about your account: codes, and changes to your password or account.',
+        'A delivery company, Brevo, passes those emails on. Our mail server keeps a list of deliveries, with addresses, for 14 days.',
+      ],
+    },
+    {
+      title: 'Cookies and logs',
+      text: [
+        'Cookies only keep you logged in and recognise your browser when you log in again. There is no tracking.',
+        'The server writes down the internet address, time and page of each visit. Newer visits push out older ones.',
+      ],
+    },
+    {
+      title: 'Deleting',
+      text: [
+        'What you delete goes at once. Delete account, on the Account page, takes your account and your boards.',
+        'Backups are made every night and hold deleted things for up to 30 days more.',
+      ],
+    },
+  ],
+
   logout: 'Log out',
   logoutAll: 'Log out everywhere',
   noPage: 'Page not found',

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Actions } from './board-actions.ts';
-import type { List } from './board-state.ts';
+import type { List } from './board-changes.ts';
 import { DeleteButton, Dialog } from './dialog.tsx';
 import { places, Select, TitleForm } from './dialog-parts.tsx';
 import { strings } from './strings.ts';

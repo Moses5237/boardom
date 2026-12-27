@@ -116,6 +116,7 @@ export function Signup() {
       )}
       <nav>
         <Link to="/login">{strings.haveAccount}</Link>
+        <Link to="/privacy">{strings.privacy}</Link>
       </nav>
     </Page>
   );

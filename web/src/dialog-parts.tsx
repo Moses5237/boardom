@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { LIMITS } from '../../shared/src/limits.ts';
-import { CallError } from './api.ts';
+import { CallError } from './call-error.ts';
 import { Field, Form } from './form.tsx';
 import { strings } from './strings.ts';
 

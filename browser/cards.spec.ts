@@ -213,6 +213,7 @@ test('text typed on a card goes when the card is deleted, here or somewhere else
   await button(other, 'Delete card').click();
   await settled(other, () => button(other, 'Delete').click(), '/api/cards/');
   expect(await drafts()).toBe(1);
-  await button(page, 'bread').click();
+  // Also when another card was opened last.
+  await button(page, 'eggs').click();
   await expect.poll(drafts).toBe(0);
 });

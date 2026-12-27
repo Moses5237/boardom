@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ComponentProps, MouseEvent, ReactNode, SubmitEvent } from 'react';
 import { LIMITS } from '../../shared/src/limits.ts';
-import { CallError } from './api.ts';
+import { CallError } from './call-error.ts';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';
 
@@ -90,12 +90,14 @@ export function CodeField({ digits }: { digits: boolean }) {
 
 interface FormProps {
   submit: string;
+  /** What it does cannot be undone. */
+  danger?: boolean;
   /** Gets the fields by name. What it throws is shown above the button; after a success they are emptied. */
   onSubmit: (field: (name: string) => string) => Promise<void>;
   children: ReactNode;
 }
 
-export function Form({ submit, onSubmit, children }: FormProps) {
+export function Form({ submit, danger = false, onSubmit, children }: FormProps) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const sending = useRef(false);
@@ -132,7 +134,7 @@ export function Form({ submit, onSubmit, children }: FormProps) {
         {problem}
       </p>
       {/* Not `disabled`, which would take the focus away from it. */}
-      <button type="submit" aria-disabled={busy}>
+      <button type="submit" className={danger ? 'danger' : undefined} aria-disabled={busy}>
         {submit}
       </button>
     </form>

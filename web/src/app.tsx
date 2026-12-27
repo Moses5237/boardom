@@ -3,9 +3,11 @@ import type { User } from '../../shared/src/api.ts';
 import { Account } from './account.tsx';
 import { BoardPage } from './board.tsx';
 import { Boards } from './boards.tsx';
-import { CallError, currentSession, openSession, watchSession } from './api.ts';
+import { currentSession, openSession, watchSession } from './api.ts';
+import { CallError } from './call-error.ts';
 import { Link, Page } from './form.tsx';
 import { go, usePath } from './navigation.ts';
+import { Privacy } from './privacy.tsx';
 import { Forgot, Login, Signup } from './signed-out.tsx';
 import { strings } from './strings.ts';
 
@@ -28,7 +30,7 @@ export function App() {
     openSession().then(
       (found) => {
         const { pathname } = window.location;
-        if (!found && !SIGNED_OUT.has(pathname)) setWanted(pathname);
+        if (!found && !SIGNED_OUT.has(pathname) && pathname !== '/privacy') setWanted(pathname);
         setState('open');
       },
       (err: unknown) => {
@@ -39,8 +41,9 @@ export function App() {
   }, []);
   useEffect(open, [open]);
 
+  const isPublic = path === '/privacy';
   const SignedOutPage = SIGNED_OUT.get(path);
-  const target = session ? (SignedOutPage ? wanted : path) : SignedOutPage ? path : '/login';
+  const target = isPublic ? path : session ? (SignedOutPage ? wanted : path) : SignedOutPage ? path : '/login';
   useEffect(() => {
     if (state === 'open') go(target, 'replace');
   }, [state, target]);
@@ -50,6 +53,7 @@ export function App() {
     if (session && target === wanted) setWanted('/');
   }, [session, target, wanted]);
 
+  if (isPublic) return <Privacy />;
   if (state === 'opening') return <p role="status">{strings.loading}</p>;
   if (state === 'failed') {
     return (

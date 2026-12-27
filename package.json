@@ -14,7 +14,7 @@
   "scripts": {
     "dev:server": "npm -w server run dev",
     "dev:web": "npm -w web run dev",
-    "test": "npm -w server test",
+    "test": "npm -w server test && npm -w web test",
     "typecheck": "npm -w server run typecheck && npm -w web run typecheck && tsc -p browser",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",

@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CardDetails } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
-import { CallError } from './api.ts';
-import type { BoardStore } from './board-state.ts';
+import { CallError } from './call-error.ts';
+import type { BoardStore } from './board-store.ts';
 import { keepDraft, readDraft } from './drafts.ts';
 import type { Draft } from './drafts.ts';
 import { strings } from './strings.ts';
@@ -16,7 +16,7 @@ interface DescriptionProps {
 /** What is typed stays until the server has it: also when saving fails, the dialog closes or the page reloads.
  *  When someone saved a newer text meanwhile, both are shown. */
 export function DescriptionForm({ store, cardId, details }: DescriptionProps) {
-  const [draft, setDraft] = useState(() => readDraft(store.userId, cardId));
+  const [draft, setDraft] = useState(() => readDraft(store.userId, store.id, cardId));
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -27,11 +27,11 @@ export function DescriptionForm({ store, cardId, details }: DescriptionProps) {
   // Someone saved exactly this meanwhile. The box still holds it.
   const settled = draft !== null && !unsaved;
   useEffect(() => {
-    if (settled) keepDraft(store.userId, cardId, null);
+    if (settled) keepDraft(store.userId, store.id, cardId, null);
   }, [settled, store, cardId]);
 
   function keep(next: Draft | null): void {
-    keepDraft(store.userId, cardId, next);
+    keepDraft(store.userId, store.id, cardId, next);
     setDraft(next);
   }
 
@@ -42,7 +42,7 @@ export function DescriptionForm({ store, cardId, details }: DescriptionProps) {
     try {
       // With the newer text on screen, saving means replacing it.
       const kept = await store.saveDescription(cardId, { description: draft.text, revision: details.revision });
-      const now = readDraft(store.userId, cardId) ?? draft;
+      const now = readDraft(store.userId, store.id, cardId) ?? draft;
       // Typed on while it was being saved.
       keep(now.text === draft.text ? null : { text: now.text, revision: kept.revision });
     } catch (err) {

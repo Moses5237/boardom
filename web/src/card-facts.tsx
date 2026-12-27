@@ -1,5 +1,5 @@
 import type { Label } from '../../shared/src/api.ts';
-import type { Card } from './board-state.ts';
+import type { Card } from './board-changes.ts';
 import { dayText, today } from './days.ts';
 import { strings } from './strings.ts';
 

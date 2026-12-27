@@ -211,3 +211,32 @@ test('logging out or in reaches the other tabs at once', async ({ page }) => {
   await button(page, 'Log in').click();
   await expect(heading(other, 'Boards')).toBeVisible();
 });
+
+test('an account is deleted with its password, and the address is free again', async ({ page }) => {
+  await signUp(page);
+  await openAccount(page);
+  await field(page, 'Password to delete the account').fill('not my password');
+  await button(page, 'Delete account').click();
+  await expect(page.getByText('The current password is wrong.')).toBeVisible();
+  await field(page, 'Password to delete the account').fill(PASSWORD);
+  await button(page, 'Delete account').click();
+  await expect(heading(page, 'Log in')).toBeVisible();
+  await page.reload();
+  await expect(heading(page, 'Log in')).toBeVisible();
+  await signUp(page);
+});
+
+test('the privacy page opens for everyone, and passes the accessibility rules', async ({ page }) => {
+  await page.goto(`${server.origin}/signup`);
+  await page.getByRole('link', { name: 'Privacy' }).click();
+  await expect(heading(page, 'Privacy')).toBeFocused();
+  await checkAccessible(page);
+  await page.reload();
+  await expect(heading(page, 'Privacy')).toBeVisible();
+  await signUp(page);
+  await openAccount(page);
+  await page.getByRole('link', { name: 'Privacy' }).click();
+  await expect(heading(page, 'Privacy')).toBeVisible();
+  await page.getByRole('link', { name: 'Go to Boardom' }).click();
+  await expect(heading(page, 'Boards')).toBeVisible();
+});

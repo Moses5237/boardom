@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { ApiError, CodeSent, Session } from '../../shared/src/api.ts';
 import { buildApp } from '../src/app.ts';
+import { makeCode } from '../src/codes.ts';
 import { readConfig } from '../src/config.ts';
 import { openDb } from '../src/db.ts';
 import { DAY, HOUR, MINUTE } from '../src/limits.ts';
@@ -604,4 +606,65 @@ test('no typed address reaches the count of known browsers', async (t) => {
     for (let i = 0; i < 5; i++) await browser('203.0.113.5').post('auth/login', { email, password: 'wrong' });
   }
   assert.equal((await owner.post('auth/login', ADA)).status, 200);
+});
+
+test('deleting an account takes its password, its own boards and every trace of the address', async (t) => {
+  const { browser, db, mails } = setUp(t);
+  const ada = browser();
+  await ada.signUp();
+  const id = randomUUID();
+  await ada.post('boards', { id, title: 'Home' });
+  const phone = browser('198.51.100.2');
+  await phone.post('auth/login', { email: ADA.email, password: PASSWORD });
+  await phone.post('auth/reset/request', { email: ADA.email });
+  assert.equal((await browser().post('account/delete', { current: PASSWORD })).status, 401);
+  assert.equal((await ada.post('account/delete', { current: 'wrong' })).body.error, 'wrong_password');
+  const count = (table: string) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.['n'];
+  assert.deepEqual(['users', 'boards', 'email_codes'].map(count), [1, 1, 1]);
+  assert.equal((await ada.post('account/delete', { current: PASSWORD })).status, 204);
+  assert.deepEqual(
+    ['users', 'sessions', 'refresh_tokens', 'email_codes', 'boards', 'board_members'].map(count),
+    [0, 0, 0, 0, 0, 0],
+  );
+  assert.equal(mails.at(-1)?.mail.subject, 'Your Boardom account was deleted');
+  assert.equal(ada.jar.has('__Host-boardom_refresh'), false);
+  assert.equal((await phone.post('boards', { id, title: 'x' })).status, 401, 'the other browser is out too');
+  assert.equal((await phone.post('auth/refresh')).status, 401);
+  await browser().signUp();
+  assert.equal(count('users'), 1, 'the address can be used again');
+});
+
+test('an account is not deleted while others would be left without an owner; shared boards stay', async (t) => {
+  const { browser, db } = setUp(t);
+  const ada = browser();
+  await ada.signUp();
+  const bob = browser('198.51.100.2');
+  await bob.signUp({ ...ADA, email: 'bob@example.org', name: 'Bob' });
+  const [shared, own] = [randomUUID(), randomUUID()];
+  await ada.post('boards', { id: shared, title: 'Shared' });
+  await ada.post('boards', { id: own, title: 'Own' });
+  const bobId = String(db.prepare("SELECT id FROM users WHERE email = 'bob@example.org'").get()?.['id']);
+  db.prepare("INSERT INTO board_members VALUES (?, ?, 'editor')").run(shared, bobId);
+  const refused = await ada.post('account/delete', { current: PASSWORD });
+  assert.deepEqual([refused.status, refused.body.error], [409, 'sole_owner']);
+  assert.match(refused.body.message, /“Shared”/);
+  const boards = () =>
+    db
+      .prepare('SELECT title FROM boards ORDER BY title')
+      .all()
+      .map((b) => b['title']);
+  assert.deepEqual(boards(), ['Own', 'Shared'], 'nothing was deleted');
+  db.prepare("UPDATE board_members SET role = 'owner' WHERE user_id = ?").run(bobId);
+  assert.equal((await ada.post('account/delete', { current: PASSWORD })).status, 204);
+  assert.deepEqual(boards(), ['Shared']);
+});
+
+test('a code mailed before sign-up closed makes no account after it', async (t) => {
+  const { browser, db, clock } = setUp(t, { BOARDOM_SIGNUP: 'closed' });
+  const { secret } = readConfig({});
+  const request = { purpose: 'signup', email: ADA.email, name: 'Ada', passwordHash: 'h' } as const;
+  const { id, code } = makeCode(db, secret, request, clock.now);
+  const { status, body } = await browser().post('auth/confirm', { id, code });
+  assert.deepEqual([status, body.error], [403, 'signup_closed']);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM users').get()?.['n'], 0);
 });
