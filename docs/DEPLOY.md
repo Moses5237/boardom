@@ -6,9 +6,13 @@ mail server it shares. There is no staging for it (owner, 2026-12-27).
 ## First install
 
 Done 2026-12-27: the code in `~/boardom`, and `.env` there with `BOARDOM_PROXY_NETWORK=purisms-web_default`.
+Since Milestone 1 `.env` must also have `BOARDOM_ORIGIN` and `BOARDOM_TOKEN_SECRET` (see `.env.example`), or every
+`docker compose` command here refuses.
 The container publishes no port, so nothing outside reaches it until the next part.
 
 ## Going live
+
+Done 2026-12-27. The old settings are in `~/purisms-web/.env.before-boardom-20261227-213335`.
 
 1. DNS: an A record for `boardom.purifone.cloud` to the server's address. Wait until it resolves.
 2. In `~/purisms-web/.env`, add `BOARDOM_DOMAIN=boardom.purifone.cloud`, and add
@@ -33,7 +37,11 @@ From then on `~/boardom/deploy/` must stay in place: the shared Caddy reads its 
 
 The previous version may refuse a database the new one has upgraded. Deploy the previous commit as an
 update, then `sh ~/boardom/deploy/restore.sh ~/boardom-backups/<file>` with the backup from before it.
-What was saved since that backup is lost from the site, but the replaced database is kept on the volume.
+What was saved since that backup is lost from the site, everyone has to log in again,
+and passwords changed since are the old ones again.
+
+The replaced database stays on the volume as `boardom.db.before-restore-<time>`. It holds accounts, so delete
+it once the restore has proved good: `docker compose exec app sh -c 'rm /data/boardom.db.before-restore-*'`.
 
 ## Mail and sign-up
 

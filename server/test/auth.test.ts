@@ -8,7 +8,8 @@ import { openDb } from '../src/db.ts';
 import { DAY, HOUR, MINUTE } from '../src/limits.ts';
 import type { Mail } from '../src/mails.ts';
 import { hashPassword } from '../src/passwords.ts';
-import { purge } from '../src/purge.ts';
+import { keepPurged, purge } from '../src/purge.ts';
+import { refresh } from '../src/sessions.ts';
 
 const ORIGIN = 'http://localhost:5174';
 const PASSWORD = 'correct horse battery';
@@ -84,7 +85,7 @@ function setUp(t: TestContext, env: Record<string, string> = {}) {
     };
     return self;
   }
-  const lastCode = () => (/\d{6}/.exec(mails.at(-1)?.mail.subject ?? '') ?? [''])[0];
+  const lastCode = () => (/^\S+(?= is your)/.exec(mails.at(-1)?.mail.subject ?? '') ?? [''])[0];
   return { app, db, clock, mails, lines, browser, lastCode };
 }
 
@@ -225,7 +226,7 @@ test('logging out ends this session at once; logging out everywhere ends them al
   await c.post('auth/login', ADA);
   assert.equal((await a.post('auth/logout')).status, 204);
   assert.equal(await a.signedIn(), false);
-  assert.equal(a.jar.size, 0);
+  assert.deepEqual([...a.jar.keys()], ['__Host-boardom_known']);
   assert.equal((await a.post('auth/logout')).status, 204, 'again is fine');
   assert.ok(await b.signedIn());
   assert.equal((await b.post('auth/logout-all')).status, 204);
@@ -358,7 +359,12 @@ test('weak passwords and unusable addresses are refused before anything is sent'
   for (const email of ['ada', 'a@b', 'a b@example.org', 'a@b@example.org', '<a>@example.org', 'a,b@example.org']) {
     assert.equal((await b.post('auth/signup', { ...ADA, email })).status, 400, email);
   }
-  for (const bad of [{ ...ADA, name: '  ' }, { ...ADA, password: 'x'.repeat(129) }, { ...ADA, name: 5 }, {}]) {
+  for (const bad of [
+    { ...ADA, password: 'x'.repeat(1025) },
+    { ...ADA, name: 'x'.repeat(81) },
+    { ...ADA, name: 5 },
+    {},
+  ]) {
     assert.equal((await b.post('auth/signup', bad)).body.error, 'bad_request');
   }
   assert.equal(mails.length, 0);
@@ -425,4 +431,122 @@ test('purging removes what has run out and leaves live sessions', async (t) => {
   assert.deepEqual(['email_codes', 'rate_limits', 'login_failures', 'sessions'].map(count), [0, 0, 0, 1]);
   purge(db, clock.now + 31 * DAY);
   assert.deepEqual(['refresh_tokens', 'sessions', 'users'].map(count), [0, 0, 1]);
+});
+
+test('changing the server secret logs everyone out, refresh cookies included', async (t) => {
+  const { browser, db, clock } = setUp(t);
+  const b = browser();
+  await b.signUp();
+  const token = b.jar.get('__Host-boardom_session') ?? '';
+  assert.deepEqual(refresh(db, Buffer.alloc(32, 9), token, clock.now), { ok: false, reused: false });
+});
+
+test('a cleanup that fails is logged and does not stop the server', (t) => {
+  const { db } = setUp(t);
+  const closed = openDb(':memory:');
+  closed.close();
+  const problems: unknown[] = [];
+  const log = { error: (what: unknown) => problems.push(what) };
+  const stop = keepPurged(closed, log);
+  stop();
+  assert.equal(problems.length, 1);
+  keepPurged(db, log)();
+  assert.equal(problems.length, 1);
+});
+
+test("a stranger's wrong passwords do not lock out a browser that has logged in before", async (t) => {
+  const { browser } = setUp(t);
+  const owner = browser();
+  await owner.signUp();
+  await owner.post('auth/logout');
+  const stranger = browser('203.0.113.5');
+  for (let i = 0; i < 6; i++) await stranger.post('auth/login', { ...ADA, password: 'wrong' });
+  assert.equal((await stranger.post('auth/login', ADA)).status, 429);
+  assert.equal((await owner.post('auth/login', ADA)).status, 200);
+
+  await owner.post('auth/logout');
+  for (let i = 0; i < 5; i++) assert.equal((await owner.post('auth/login', { ...ADA, password: 'wrong' })).status, 401);
+  assert.equal((await owner.post('auth/login', ADA)).status, 429, 'its own tries are still counted');
+  const [id] = (owner.jar.get('__Host-boardom_known') ?? '').split('.');
+  stranger.jar.set('__Host-boardom_known', `${id}.${'A'.repeat(43)}`);
+  assert.equal((await stranger.post('auth/login', ADA)).status, 429, 'a made-up cookie is no use');
+});
+
+test("a stranger's sign-up mails do not use up the owner's reset mails", async (t) => {
+  const { browser } = setUp(t);
+  await browser().signUp();
+  for (let i = 0; i < 6; i++) await browser('203.0.113.5').post('auth/signup', ADA);
+  assert.equal((await browser().post('auth/reset/request', { email: ADA.email })).status, 202);
+});
+
+test('a reset code is 8 clear letters and digits, and may be typed in small letters with a dash', async (t) => {
+  const { browser, lastCode } = setUp(t);
+  const b = browser();
+  await b.signUp();
+  const { body } = await b.post<CodeSent>('auth/reset/request', { email: ADA.email });
+  const code = lastCode();
+  assert.match(code, /^[A-HJKMNP-TV-Z2-9]{8}$/);
+  const typed = `${code.slice(0, 4)}-${code.slice(4)} `.toLowerCase();
+  const res = await b.post('auth/reset/confirm', { id: body.id, code: typed, password: 'a brand new password' });
+  assert.equal(res.status, 200);
+});
+
+test('changing the password makes a mailed reset code useless', async (t) => {
+  const { browser, lastCode } = setUp(t);
+  const b = browser();
+  await b.signUp();
+  const { body } = await b.post<CodeSent>('auth/reset/request', { email: ADA.email });
+  const code = lastCode();
+  assert.equal((await b.post('account/password', { current: PASSWORD, password: 'a brand new password' })).status, 204);
+  const res = await b.post('auth/reset/confirm', { id: body.id, code, password: 'the password of a thief' });
+  assert.equal(res.body.error, 'bad_code');
+});
+
+test('a password can be changed 10 times a day', async (t) => {
+  const { browser } = setUp(t);
+  const b = browser();
+  await b.signUp();
+  const change = () => b.post('account/password', { current: PASSWORD, password: PASSWORD });
+  for (let i = 0; i < 10; i++) assert.equal((await change()).status, 204);
+  assert.equal((await change()).status, 429);
+});
+
+test('a session cookie planted by a sibling site is not taken for ours', async (t) => {
+  const { browser, app } = setUp(t);
+  const [victim, attacker] = [browser(), browser('203.0.113.5')];
+  await victim.signUp();
+  await attacker.signUp({ ...ADA, email: 'eve@example.org' });
+  const planted = attacker.jar.get('__Host-boardom_session') ?? '';
+  const ours = [...victim.jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  const refreshWith = (cookie: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/auth/refresh',
+      headers: { origin: ORIGIN, cookie, 'x-csrf-token': victim.jar.get('__Host-boardom_csrf') ?? '' },
+    });
+  const twice = await refreshWith(`__Host-boardom_session=${planted}; ${ours}`);
+  assert.equal(twice.statusCode, 401);
+  const odd = await refreshWith(`\u00a0__Host-boardom_session=${planted}; ${ours}`);
+  assert.equal(odd.json<Session>().user.email, ADA.email);
+});
+
+test('a busy server turns people away without using up their tries or mails', async (t) => {
+  const { browser } = setUp(t);
+  await browser().signUp();
+  const flood = Array.from({ length: 26 }, () => hashPassword('x', 2 ** 14));
+  for (let i = 0; i < 6; i++) {
+    assert.equal((await browser().post('auth/login', ADA)).body.error, 'busy');
+    assert.equal((await browser().post('auth/signup', { ...ADA, email: 'new@example.org' })).body.error, 'busy');
+  }
+  await Promise.all(flood);
+  assert.equal((await browser().post('auth/login', ADA)).status, 200);
+  assert.equal((await browser().post('auth/signup', { ...ADA, email: 'new@example.org' })).status, 202);
+});
+
+test('what a person got wrong is named', async (t) => {
+  const { browser } = setUp(t);
+  const refusal = async (who: object) => (await browser().post('auth/signup', { ...ADA, ...who })).body.error;
+  assert.equal(await refusal({ email: 'ada@gmail' }), 'bad_email');
+  assert.equal(await refusal({ name: '   ' }), 'bad_name');
+  assert.equal(await refusal({ password: 'long '.repeat(26) }), 'weak_password');
 });

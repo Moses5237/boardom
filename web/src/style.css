@@ -38,7 +38,8 @@ h1 {
 }
 
 /* It takes the focus only to be read out; it is not a control. */
-h1:focus {
+h1:focus,
+p:focus {
   outline: none;
 }
 
@@ -127,7 +128,7 @@ form + button.quiet {
   margin-top: 0.75rem;
 }
 
-button:disabled {
+button[aria-disabled='true'] {
   opacity: 0.6;
   cursor: default;
 }

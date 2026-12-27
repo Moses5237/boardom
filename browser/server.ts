@@ -18,19 +18,20 @@ async function freePort(): Promise<number> {
 }
 
 /** The real server on a new database, with sign-up open and its mail written to the log. */
-export async function startServer() {
+export async function startServer(signup: 'open' | 'closed' = 'open') {
   const port = await freePort();
   const origin = `http://localhost:${port}`;
   const dir = mkdtempSync(join(tmpdir(), 'boardom-browser-'));
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/src/index.ts'], {
     cwd: ROOT,
     env: {
-      ...process.env,
+      // None of the developer's own settings.
+      ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('BOARDOM_'))),
       BOARDOM_PORT: String(port),
       BOARDOM_ORIGIN: origin,
       BOARDOM_DATA_DIR: dir,
       BOARDOM_WEB_DIST: join(ROOT, 'web', 'dist'),
-      BOARDOM_SIGNUP: 'open',
+      BOARDOM_SIGNUP: signup,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -41,7 +42,7 @@ export async function startServer() {
       const value = found();
       if (value) return value;
       if (child.exitCode !== null) throw new Error(`the server stopped:\n${log}`);
-      await once(child.stdout, 'data');
+      await Promise.race([once(child.stdout, 'data'), once(child, 'exit')]);
     }
   }
   await until(() => /Server listening/.exec(log)?.[0]);
@@ -51,7 +52,7 @@ export async function startServer() {
     async mailedCode(act: () => Promise<void>): Promise<string> {
       const start = log.length;
       await act();
-      return until(() => /"subject":"(\d{6}) /.exec(log.slice(start))?.[1]);
+      return until(() => /"subject":"(\w+) is your/.exec(log.slice(start))?.[1]);
     },
     async stop() {
       const gone = once(child, 'exit');

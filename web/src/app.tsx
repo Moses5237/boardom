@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { Account } from './account.tsx';
-import { currentSession, openSession, watchSession } from './api.ts';
+import { CallError, currentSession, openSession, watchSession } from './api.ts';
 import { Link, Page } from './form.tsx';
 import { go, usePath } from './navigation.ts';
 import { Forgot, Login, Signup } from './signed-out.tsx';
@@ -15,15 +15,18 @@ const SIGNED_OUT = new Map([
 export function App() {
   const path = usePath();
   const session = useSyncExternalStore(watchSession, currentSession);
-  const [state, setState] = useState<'opening' | 'open' | 'offline'>('opening');
+  const [state, setState] = useState<'opening' | 'open' | 'failed'>('opening');
+
+  const [problem, setProblem] = useState('');
 
   const open = useCallback(() => {
     openSession().then(
       () => {
         setState('open');
       },
-      () => {
-        setState('offline');
+      (err: unknown) => {
+        setProblem(err instanceof CallError ? err.message : strings.unexpected);
+        setState('failed');
       },
     );
   }, []);
@@ -36,11 +39,17 @@ export function App() {
   }, [state, target]);
 
   if (state === 'opening') return <p role="status">{strings.loading}</p>;
-  if (state === 'offline') {
+  if (state === 'failed') {
     return (
       <Page title={strings.appName}>
-        <p role="alert">{strings.offline}</p>
-        <button type="button" onClick={open}>
+        <p role="alert">{problem}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setState('opening');
+            open();
+          }}
+        >
           {strings.tryAgain}
         </button>
       </Page>

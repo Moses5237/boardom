@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Session, User } from '../../shared/src/api.ts';
 import { tx } from './db.ts';
 import type { Db } from './db.ts';
@@ -14,7 +14,9 @@ export interface Issued {
   refreshToken: string;
 }
 
-const sha256 = (s: string) => createHash('sha256').update(s).digest('base64url');
+/** Under the secret, so that changing it ends every session. */
+const hashToken = (secret: Buffer, token: string) =>
+  createHmac('sha256', secret).update(`refresh|${token}`).digest('base64url');
 
 // An access token is "<session id>.<expiry>.<signature>". The session's own row is read on every
 // request, so ending a session takes effect at once.
@@ -26,7 +28,7 @@ function sign(secret: Buffer, body: string): Buffer {
 function issue(db: Db, secret: Buffer, sessionId: string, user: User, now: number): Issued {
   const refreshToken = randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO refresh_tokens (token_hash, session_id, expires_at) VALUES (?, ?, ?)').run(
-    sha256(refreshToken),
+    hashToken(secret, refreshToken),
     sessionId,
     now + REFRESH_TTL_MS,
   );
@@ -73,7 +75,7 @@ export type Refreshed = { ok: true; issued: Issued } | { ok: false; reused: bool
  */
 export function refresh(db: Db, secret: Buffer, presented: string, now: number): Refreshed {
   return tx(db, () => {
-    const hash = sha256(presented);
+    const hash = hashToken(secret, presented);
     const row = db
       .prepare(
         `SELECT r.session_id, r.expires_at, r.rotated_at, r.spent_at, s.ended_at, u.id, u.email, u.name
@@ -118,11 +120,11 @@ export function endSession(db: Db, sessionId: string, now: number): void {
 }
 
 /** Ends the session a refresh token belongs to, used or not. */
-export function endByRefresh(db: Db, presented: string, now: number): void {
+export function endByRefresh(db: Db, secret: Buffer, presented: string, now: number): void {
   db.prepare(
     `UPDATE sessions SET ended_at = ?
      WHERE ended_at IS NULL AND id = (SELECT session_id FROM refresh_tokens WHERE token_hash = ?)`,
-  ).run(now, sha256(presented));
+  ).run(now, hashToken(secret, presented));
 }
 
 export function endSessions(db: Db, userId: string, now: number, except: string | null = null): void {

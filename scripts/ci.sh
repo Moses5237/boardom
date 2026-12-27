@@ -24,6 +24,7 @@ if command -v gitleaks >/dev/null 2>&1; then
 else
   echo "NOT RUN: secrets (gitleaks is not installed)"
 fi
+echo 'NOT RUN: browser tests (scripts/browser-test.sh)'
 wait
 
 failed=0

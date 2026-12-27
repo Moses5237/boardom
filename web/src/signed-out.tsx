@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CodeSent, Session, Site } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
-import { get, post, setSession } from './api.ts';
+import { get, post, postOnce, setSession } from './api.ts';
 import { CodeField, EmailField, Field, Form, Link, Page, PasswordField } from './form.tsx';
 import { strings } from './strings.ts';
 
@@ -45,7 +45,7 @@ export function Login() {
         }}
       >
         <EmailField />
-        <PasswordField label={strings.password} name="password" />
+        <PasswordField label={strings.password} name="password" show={strings.showPassword} />
       </Form>
       <nav>
         <Link to="/forgot">{strings.forgot}</Link>
@@ -57,14 +57,16 @@ export function Login() {
 
 export function Signup() {
   const [sent, setSent] = useSent('boardom-signup');
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState<boolean | null>(null);
   useEffect(() => {
     // Only spares filling in a form that will be refused; if this fails, the form says so itself.
     get<Site>('site').then(
       (site) => {
         setOpen(site.signup);
       },
-      () => undefined,
+      () => {
+        setOpen(true);
+      },
     );
   }, []);
 
@@ -75,21 +77,25 @@ export function Signup() {
         <Form
           submit={strings.confirm}
           onSubmit={async (field) => {
-            const session = await post<Session>('auth/confirm', { id: sent.id, code: field('code') });
+            const session = await postOnce<Session>('auth/confirm', { id: sent.id, code: field('code') });
             setSent(null);
             setSession(session);
           }}
         >
-          <CodeField />
+          <CodeField digits />
         </Form>
         <StartAgain
           onClick={() => {
             setSent(null);
           }}
         />
+        <nav>
+          <Link to="/login">{strings.backToLogin}</Link>
+        </nav>
       </Page>
     );
   }
+  if (open === null) return <p role="status">{strings.loading}</p>;
   return (
     <Page title={strings.signup}>
       {open ? (
@@ -103,7 +109,7 @@ export function Signup() {
         >
           <Field label={strings.name} name="name" autoComplete="name" maxLength={LIMITS.name} />
           <EmailField />
-          <PasswordField label={strings.password} name="password" isNew />
+          <PasswordField label={strings.password} name="password" show={strings.showPassword} isNew />
         </Form>
       ) : (
         <p>{strings.signupClosed}</p>
@@ -125,19 +131,22 @@ export function Forgot() {
           submit={strings.savePassword}
           onSubmit={async (field) => {
             const request = { id: sent.id, code: field('code'), password: field('password') };
-            const session = await post<Session>('auth/reset/confirm', request);
+            const session = await postOnce<Session>('auth/reset/confirm', request);
             setSent(null);
             setSession(session);
           }}
         >
-          <CodeField />
-          <PasswordField label={strings.newPassword} name="password" isNew />
+          <CodeField digits={false} />
+          <PasswordField label={strings.newPassword} name="password" show={strings.showNewPassword} isNew />
         </Form>
         <StartAgain
           onClick={() => {
             setSent(null);
           }}
         />
+        <nav>
+          <Link to="/login">{strings.backToLogin}</Link>
+        </nav>
       </Page>
     );
   }

@@ -66,11 +66,13 @@ const EARLY_MS = 60_000;
 /**
  * Gets a new access token from the refresh cookie. All tabs share the cookie and each value works
  * once, so they take turns. Null when logged out; throws when the server can't be reached, which
- * says nothing about being logged out.
+ * says nothing about being logged out. `refused` is a token the server has just turned down: this
+ * device's clock may be wrong about how long it lasts.
  */
-async function renew(): Promise<Session | null> {
+async function renew(refused?: string): Promise<Session | null> {
   return navigator.locks.request('boardom-refresh', async () => {
-    if (session && session.expiresAt - Date.now() > EARLY_MS) return session;
+    const lasts = session && session.expiresAt - Date.now() > EARLY_MS;
+    if (lasts && session?.accessToken !== refused) return session;
     if (!csrf()) {
       setSession(null);
       return null;
@@ -85,16 +87,29 @@ async function renew(): Promise<Session | null> {
   });
 }
 
-export const openSession = renew;
+export const openSession = () => renew();
 
 /** A request as the signed-in person. */
 export async function postSignedIn<T>(path: string, body?: object): Promise<T> {
-  const fresh = await renew();
-  if (!fresh) throw new CallError('signed_out', strings.unexpected);
+  const first = await renew();
+  if (!first) throw new CallError('signed_out', strings.unexpected);
   try {
-    return await send<T>('POST', path, body, fresh.accessToken);
+    return await send<T>('POST', path, body, first.accessToken);
   } catch (err) {
-    if (err instanceof CallError && err.code === 'signed_out') setSession(null);
+    if (!(err instanceof CallError) || err.code !== 'signed_out') throw err;
+    // Refused before it did anything, so it is safe to send again. Only a refused refresh logs out.
+    const second = await renew(first.accessToken);
+    if (!second) throw err;
+    return send<T>('POST', path, body, second.accessToken);
+  }
+}
+
+/** For a request that uses up a code: when the answer is lost, it may still have worked. */
+export async function postOnce<T>(path: string, body: object): Promise<T> {
+  try {
+    return await post<T>(path, body);
+  } catch (err) {
+    if (err instanceof CallError && err.code === 'offline') throw new CallError('offline', strings.maybeDone);
     throw err;
   }
 }

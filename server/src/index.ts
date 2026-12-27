@@ -2,8 +2,7 @@ import { join } from 'node:path';
 import { buildApp, closeWithin, hasWebBuild } from './app.ts';
 import { readConfig } from './config.ts';
 import { openDb } from './db.ts';
-import { HOUR } from './limits.ts';
-import { purge } from './purge.ts';
+import { keepPurged } from './purge.ts';
 
 const config = readConfig(process.env);
 // Before the database: a start refused for a missing build must not upgrade it first, or the build
@@ -12,12 +11,9 @@ const config = readConfig(process.env);
 hasWebBuild(config);
 const db = openDb(join(config.dataDir, 'boardom.db'));
 const app = buildApp({ config, db, logStream: process.stdout });
-purge(db, Date.now());
-const purging = setInterval(() => {
-  purge(db, Date.now());
-}, HOUR);
+const stopPurging = keepPurged(db, app.log);
 app.addHook('onClose', () => {
-  clearInterval(purging);
+  stopPurging();
   db.close();
 });
 

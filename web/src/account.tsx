@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { User } from '../../shared/src/api.ts';
 import { CallError, logOut, postSignedIn } from './api.ts';
 import { Form, Page, PasswordField } from './form.tsx';
 import { strings } from './strings.ts';
 
 export function Account({ user }: { user: User }) {
-  const [saved, setSaved] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const status = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (saved) status.current?.focus();
+  }, [saved]);
   const [problem, setProblem] = useState('');
 
   async function leave(everywhere: boolean): Promise<void> {
@@ -33,19 +37,20 @@ export function Account({ user }: { user: User }) {
       </p>
       <h2>{strings.changePassword}</h2>
       <p>{strings.changeNote}</p>
-      {/* A new key empties the fields once the password is saved. */}
       <Form
-        key={saved}
         submit={strings.savePassword}
         onSubmit={async (field) => {
+          setSaved(false);
           await postSignedIn('account/password', { current: field('current'), password: field('password') });
-          setSaved((n) => n + 1);
+          setSaved(true);
         }}
       >
-        <PasswordField label={strings.currentPassword} name="current" />
-        <PasswordField label={strings.newPassword} name="password" isNew />
+        <PasswordField label={strings.currentPassword} name="current" show={strings.showCurrentPassword} />
+        <PasswordField label={strings.newPassword} name="password" show={strings.showNewPassword} isNew />
       </Form>
-      <p role="status">{saved > 0 && strings.passwordSaved}</p>
+      <p role="status" ref={status} tabIndex={-1}>
+        {saved && strings.passwordSaved}
+      </p>
     </Page>
   );
 }

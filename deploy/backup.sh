@@ -8,7 +8,7 @@ dir="$HOME/boardom-backups"
 mkdir -p "$dir"
 path=$(docker compose exec -T app node --disable-warning=ExperimentalWarning server/src/backup.ts save </dev/null)
 name=$(basename "$path")
-docker compose cp "app:$path" "$dir/$name.part" >/dev/null 2>&1
+docker compose cp "app:$path" "$dir/$name.part"
 [ -s "$dir/$name.part" ]
 mv "$dir/$name.part" "$dir/$name"
 # The newest 30 stay.

@@ -127,7 +127,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
     },
     // Wrong types are refused, not turned into the right one.
     ajv: { customOptions: { coerceTypes: false } },
-    trustProxy: config.trustProxy,
+    // Only from an address inside the server: past Caddy, the header is whatever the client wrote.
+    trustProxy: config.trustProxy && 'loopback, uniquelocal',
     bodyLimit: BODY_LIMIT,
     requestTimeout: REQUEST_TIMEOUT_MS,
     // While stopping, a request on an open connection is answered as usual rather than with

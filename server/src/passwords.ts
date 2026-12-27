@@ -24,9 +24,15 @@ export class Busy extends Error {
 let running = 0;
 const queue: (() => void)[] = [];
 
+/** Throws Busy when a check would be turned away. Called just before a try is counted, so that a busy
+ *  server doesn't use up anyone's tries. */
+export function refuseIfBusy(): void {
+  if (running >= SLOTS && queue.length >= QUEUE_MAX) throw new Busy('too many password checks');
+}
+
 async function withSlot<T>(work: () => Promise<T>): Promise<T> {
+  refuseIfBusy();
   if (running >= SLOTS) {
-    if (queue.length >= QUEUE_MAX) throw new Busy('too many password checks');
     // Whoever finishes hands its slot straight over, so `running` stays right.
     await new Promise<void>((resolve) => queue.push(resolve));
   } else {
@@ -77,16 +83,24 @@ export function needsRehash(stored: string, cost = N): boolean {
   return Number(stored.split('$')[1]) < cost;
 }
 
-const common = new Set(readFileSync(new URL('./common-passwords.txt', import.meta.url), 'utf8').split(/\r?\n/));
+const common = new Set(
+  readFileSync(new URL('./common-passwords.txt', import.meta.url), 'utf8')
+    .split(/\r?\n/)
+    .filter(Boolean),
+);
 
-/** Why a new password is refused, or null. The length is checked again by each route's schema. */
+const COUNTING = '01234567890123456789';
+
+/** Why a new password is refused, or null. */
 export function passwordProblem(password: string, email: string): string | null {
   if (password.length < LIMITS.passwordMin) return `Use at least ${LIMITS.passwordMin} characters.`;
+  if (password.length > LIMITS.passwordMax) return `Use at most ${LIMITS.passwordMax} characters.`;
   const plain = password.toLowerCase();
   // The list holds few long ones, so a listed word with digits or repeats added counts as well.
   const stem = plain.replace(/[^\p{L}]+$/u, '');
   const repeated = /^(.{1,6}?)\1+$/u.test(plain);
-  if (common.has(plain) || common.has(stem) || repeated || plain === email || plain === email.split('@')[0]) {
+  const listed = common.has(plain) || common.has(stem) || COUNTING.includes(plain);
+  if (listed || repeated || plain === email || plain === email.split('@')[0]) {
     return 'That password is easy to guess. Choose another.';
   }
   return null;

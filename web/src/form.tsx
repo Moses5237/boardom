@@ -36,8 +36,17 @@ export function EmailField() {
   );
 }
 
-/** A password that exists already, or a new one with its rule shown. */
-export function PasswordField({ label, name, isNew = false }: { label: string; name: string; isNew?: boolean }) {
+interface PasswordProps {
+  label: string;
+  name: string;
+  /** The label of the box that shows it: a page may have two. */
+  show: string;
+  isNew?: boolean;
+}
+
+/** A password that exists already, or a new one with its rule shown. No maxLength: the browser would
+ *  cut a pasted one without a word. */
+export function PasswordField({ label, name, show, isNew = false }: PasswordProps) {
   const [shown, setShown] = useState(false);
   return (
     <>
@@ -48,7 +57,6 @@ export function PasswordField({ label, name, isNew = false }: { label: string; n
         autoComplete={isNew ? 'new-password' : 'current-password'}
         autoCapitalize="none"
         spellCheck={false}
-        maxLength={LIMITS.passwordMax}
         {...(isNew && { minLength: LIMITS.passwordMin, hint: strings.passwordHint })}
       />
       <label className="check">
@@ -59,29 +67,30 @@ export function PasswordField({ label, name, isNew = false }: { label: string; n
             setShown(e.target.checked);
           }}
         />
-        {strings.showPassword}
+        {show}
       </label>
     </>
   );
 }
 
-export function CodeField() {
+export function CodeField({ digits }: { digits: boolean }) {
   return (
     <Field
       label={strings.code}
       name="code"
-      hint={strings.codeHint}
-      inputMode="numeric"
+      hint={digits ? strings.signupCodeHint : strings.resetCodeHint}
+      inputMode={digits ? 'numeric' : 'text'}
       autoComplete="one-time-code"
-      pattern="[0-9]{6}"
-      maxLength={6}
+      autoCapitalize="characters"
+      spellCheck={false}
+      maxLength={20}
     />
   );
 }
 
 interface FormProps {
   submit: string;
-  /** Gets the fields by name. What it throws is shown above the button. */
+  /** Gets the fields by name. What it throws is shown above the button; after a success they are emptied. */
   onSubmit: (field: (name: string) => string) => Promise<void>;
   children: ReactNode;
 }
@@ -96,7 +105,8 @@ export function Form({ submit, onSubmit, children }: FormProps) {
     // A second press can come before the button is drawn as disabled.
     if (sending.current) return;
     sending.current = true;
-    const data = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const data = new FormData(form);
     setBusy(true);
     setProblem('');
     try {
@@ -104,8 +114,11 @@ export function Form({ submit, onSubmit, children }: FormProps) {
         const value = data.get(name);
         return typeof value === 'string' ? value : '';
       });
+      form.reset();
     } catch (err) {
       setProblem(err instanceof CallError ? err.message : strings.unexpected);
+      // Back to what may need correcting. The message is read out by itself.
+      form.querySelector('input')?.focus();
     } finally {
       sending.current = false;
       setBusy(false);
@@ -118,7 +131,8 @@ export function Form({ submit, onSubmit, children }: FormProps) {
       <p role="alert" className="problem">
         {problem}
       </p>
-      <button type="submit" disabled={busy} aria-busy={busy}>
+      {/* Not `disabled`, which would take the focus away from it. */}
+      <button type="submit" aria-disabled={busy}>
         {submit}
       </button>
     </form>

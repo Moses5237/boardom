@@ -17,13 +17,14 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
 
-async function signUp(page: Page): Promise<void> {
+async function signUp(page: Page, onCodePage = () => Promise.resolve()): Promise<void> {
   await page.goto(`${server.origin}/signup`);
   await field(page, 'Name').fill('Ada');
   await field(page, 'Email').fill('ada@example.org');
   await field(page, 'Password').fill(PASSWORD);
   const code = await server.mailedCode(() => button(page, 'Sign up').click());
   await expect(heading(page, 'Check your email')).toBeFocused();
+  await onCodePage();
   await field(page, 'Code').fill(code);
   await button(page, 'Confirm').click();
   await expect(heading(page, 'Account')).toBeVisible();
@@ -51,6 +52,7 @@ test('sign up, stay logged in after a reload, log out and in again', async ({ pa
   await field(page, 'Password').fill('not the password');
   await button(page, 'Log in').click();
   await expect(page.getByText('The email or password is wrong.')).toBeVisible();
+  await expect(field(page, 'Email')).toBeFocused();
   await field(page, 'Password').fill(PASSWORD);
   await page.keyboard.press('Enter');
   await expect(heading(page, 'Account')).toBeVisible();
@@ -95,7 +97,13 @@ test('changing the password logs out the other browser, not this one', async ({ 
   await field(page, 'New password').fill('a brand new password');
   await button(page, 'Save password').click();
   await expect(page.getByText('Password changed.')).toBeVisible();
+  await expect(page.getByText('Password changed.')).toBeFocused();
   await expect(field(page, 'Current password')).toHaveValue('');
+  await field(page, 'Current password').fill('not it at all');
+  await field(page, 'New password').fill('yet another password');
+  await button(page, 'Save password').click();
+  await expect(page.getByText('The current password is wrong.')).toBeVisible();
+  await expect(page.getByText('Password changed.')).toBeHidden();
   await other.reload();
   await expect(heading(other, 'Log in')).toBeVisible();
   await page.reload();
@@ -128,7 +136,7 @@ test('every page passes the accessibility rules, light and dark, and fits a smal
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
       const { violations } = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
         .analyze();
       expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' ')}`)).toEqual([]);
     }
@@ -144,7 +152,64 @@ test('every page passes the accessibility rules, light and dark, and fits a smal
     await expect(heading(page, title)).toBeVisible();
     await check();
   }
-  await signUp(page);
+  await field(page, 'Email').fill('nobody@example.org');
+  await button(page, 'Send code').click();
+  await expect(heading(page, 'Set a new password')).toBeVisible();
   await check();
-  await page.screenshot({ path: 'node_modules/.cache/account.png', fullPage: true });
+  await button(page, 'Start again').click();
+  await expect(heading(page, 'Forgot password')).toBeVisible();
+  await signUp(page, check);
+  await check();
+  await page.goto(`${server.origin}/nothing-here`);
+  await expect(heading(page, 'Page not found')).toBeVisible();
+  await check();
+  await page.route('**/api/auth/refresh', (route) => route.abort());
+  await page.reload();
+  await expect(button(page, 'Try again')).toBeVisible();
+  await check();
+});
+
+test('a refused access token is renewed, not taken for being logged out', async ({ page }) => {
+  await signUp(page);
+  let refusals = 0;
+  await page.route('**/api/account/password', (route) =>
+    refusals++ === 0
+      ? route.fulfill({ status: 401, json: { error: 'signed_out', message: 'Log in again.' } })
+      : route.continue(),
+  );
+  await field(page, 'Current password').fill(PASSWORD);
+  await field(page, 'New password').fill('a brand new password');
+  await button(page, 'Save password').click();
+  await expect(page.getByText('Password changed.')).toBeVisible();
+});
+
+test('when the answer to a code is lost, the page says it may have worked', async ({ page }) => {
+  await page.goto(`${server.origin}/signup`);
+  await field(page, 'Name').fill('Ada');
+  await field(page, 'Email').fill('ada@example.org');
+  await field(page, 'Password').fill(PASSWORD);
+  const code = await server.mailedCode(() => button(page, 'Sign up').click());
+  await page.route('**/api/auth/confirm', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await field(page, 'Code').fill(code);
+  await button(page, 'Confirm').click();
+  await expect(page.getByText('It may have worked: try logging in.')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to log in' }).click();
+  await field(page, 'Email').fill('ada@example.org');
+  await field(page, 'Password').fill(PASSWORD);
+  await button(page, 'Log in').click();
+  await expect(heading(page, 'Account')).toBeVisible();
+});
+
+test('with sign-up closed the page says so', async ({ page }) => {
+  const closed = await startServer('closed');
+  try {
+    await page.goto(`${closed.origin}/signup`);
+    await expect(page.getByText('Boardom is not taking new accounts yet.')).toBeVisible();
+    await expect(field(page, 'Email')).toBeHidden();
+  } finally {
+    await closed.stop();
+  }
 });

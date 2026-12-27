@@ -34,7 +34,9 @@ test('guessable passwords are refused', () => {
   for (const p of ['elevenchars', 'baseball2024!!', 'aaaaaaaaaaaa', 'Grace.Hopper', 'grace.hopper@example.org']) {
     assert.ok(problem(p), p);
   }
+  assert.ok(problem('123456789012'));
   assert.equal(problem('a quiet green teapot'), null);
+  assert.equal(problem('80364719250638174925'), null, 'digits only, but not a pattern');
 });
 
 test('an IPv6 line counts as one network, and a mapped IPv4 address as itself', () => {

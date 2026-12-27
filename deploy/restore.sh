@@ -3,6 +3,7 @@
 # Run on the server: sh ~/boardom/deploy/restore.sh ~/boardom-backups/boardom-….db
 set -eu
 file=$(realpath "${1:?usage: restore.sh <backup file>}")
+[ -f "$file" ] || { echo "No such file: $file" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 docker compose stop app
 # Started again whatever happens: a refused backup leaves the old database in place.

@@ -5,6 +5,7 @@ export const strings = {
   appName: 'Boardom',
   loading: 'Loading',
   offline: 'Cannot reach Boardom. Check your connection.',
+  maybeDone: 'The connection dropped. It may have worked: try logging in.',
   unexpected: 'Something went wrong. Try again.',
   tryAgain: 'Try again',
 
@@ -14,9 +15,12 @@ export const strings = {
   newPassword: 'New password',
   currentPassword: 'Current password',
   showPassword: 'Show password',
-  passwordHint: `At least ${LIMITS.passwordMin} characters`,
+  showNewPassword: 'Show new password',
+  showCurrentPassword: 'Show current password',
+  passwordHint: `${LIMITS.passwordMin} to ${LIMITS.passwordMax} characters`,
   code: 'Code',
-  codeHint: '6 digits',
+  signupCodeHint: '6 digits',
+  resetCodeHint: '8 letters and digits',
 
   login: 'Log in',
   signup: 'Sign up',
