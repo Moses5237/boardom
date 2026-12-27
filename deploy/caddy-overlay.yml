@@ -1,0 +1,9 @@
+# Adds the Boardom site to the server's shared Caddy, which belongs to the compose project in
+# ~/purisms-web. Named last in that project's COMPOSE_FILE, so its own files stay as they are.
+# The path is absolute: compose reads relative ones from that project's folder.
+services:
+  caddy:
+    environment:
+      BOARDOM_DOMAIN: ${BOARDOM_DOMAIN:?set BOARDOM_DOMAIN in the .env beside the shared Caddy}
+    volumes:
+      - /home/ubuntu/boardom/deploy/boardom.caddy:/etc/caddy/sites/boardom.caddy:ro
