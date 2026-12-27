@@ -133,3 +133,29 @@ test('a second process starting at the same moment does not run a step twice', a
   assert.equal(db.prepare('SELECT v FROM n').get()?.['v'], 1);
   db.close();
 });
+
+test('an older build stops when a newer one upgrades the database while it waits', async (t) => {
+  const path = dbPath(t);
+  openDb(path, [ONE]).close();
+  const holder = new DatabaseSync(path);
+  holder.exec('BEGIN IMMEDIATE');
+  const code = `
+    import { openDb } from ${JSON.stringify(new URL('../src/db.ts', import.meta.url).href)};
+    process.stdout.write('ready');
+    openDb(process.argv[1], ['', '']);
+  `;
+  const child = spawn(
+    process.execPath,
+    ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', code, path],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  let errors = '';
+  child.stderr.on('data', (chunk) => (errors += String(chunk)));
+  const exit = once(child, 'close');
+  await once(child.stdout, 'data');
+  await setTimeout(500);
+  holder.exec('PRAGMA user_version = 3; COMMIT');
+  holder.close();
+  assert.deepEqual(await exit, [1, null]);
+  assert.match(errors, /Database is at version 3, this build knows 2/);
+});

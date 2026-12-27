@@ -23,11 +23,12 @@ function setUp(t: TestContext, over: Partial<AppOptions> = {}, env: Record<strin
   const db = openDb(':memory:');
   const app = buildApp({ config, db, freeBytes: () => Promise.resolve(1e12), ...over });
   t.after(async () => {
+    app.server.closeAllConnections();
     await app.close();
     if (db.isOpen) db.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { app, db };
+  return { app, db, config };
 }
 
 test('health is ok with the database open and room on the disk', async (t) => {
@@ -54,13 +55,13 @@ test('health is 503 when the disk is nearly full', async (t) => {
 });
 
 test('every failure has the one error shape and tells nothing about the inside', async (t) => {
-  const { app } = setUp(t);
+  const { app, config } = setUp(t);
   app.get('/api/boom', () => {
     throw new Error('SELECT secret FROM users');
   });
   app.post('/api/echo', () => ({}));
   const post = (payload: string, type = 'application/json') =>
-    app.inject({ method: 'POST', url: '/api/echo', payload, headers: { 'content-type': type } });
+    app.inject({ method: 'POST', url: '/api/echo', payload, headers: { 'content-type': type, origin: config.origin } });
   const cases = [
     [await app.inject('/api/boom'), 500, 'internal'],
     [await app.inject('/api/nothing'), 404, 'not_found'],
@@ -108,7 +109,15 @@ test('every answer carries the security headers; HSTS only over HTTPS', async (t
     assert.equal(headers['x-content-type-options'], 'nosniff', url);
     assert.equal(headers['strict-transport-security'], undefined, url);
   }
-  const { app: https } = setUp(t, {}, { BOARDOM_HTTPS: 'true' });
+  const { app: https } = setUp(
+    t,
+    {},
+    {
+      BOARDOM_HTTPS: 'true',
+      BOARDOM_ORIGIN: 'https://boardom.example',
+      BOARDOM_TOKEN_SECRET: Buffer.alloc(32, 7).toString('base64url'),
+    },
+  );
   assert.match(String((await https.inject('/')).headers['strict-transport-security']), /max-age=31536000/);
 });
 
@@ -184,7 +193,9 @@ test('a request that stalls cannot hold up stopping', async (t) => {
   const socket = connect(port, '127.0.0.1');
   socket.on('error', () => undefined);
   t.after(() => socket.destroy());
-  socket.write('POST /api/echo HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n{');
+  socket.write(
+    'POST /api/echo HTTP/1.1\r\nHost: x\r\nOrigin: http://localhost:5174\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n{',
+  );
   await once(app.server, 'request');
   const started = Date.now();
   await closeWithin(app, 200);

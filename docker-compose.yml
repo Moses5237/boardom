@@ -9,6 +9,15 @@ services:
     environment:
       BOARDOM_TRUST_PROXY: 'true' # the client's address comes from Caddy's X-Forwarded-For
       BOARDOM_HTTPS: 'true'
+      BOARDOM_ORIGIN: ${BOARDOM_ORIGIN:?set BOARDOM_ORIGIN in .env to the address of the site}
+      BOARDOM_TOKEN_SECRET: ${BOARDOM_TOKEN_SECRET:?set BOARDOM_TOKEN_SECRET in .env, see .env.example}
+      BOARDOM_SIGNUP: ${BOARDOM_SIGNUP:-closed}
+      BOARDOM_SMTP_HOST: ${BOARDOM_SMTP_HOST:-}
+      BOARDOM_SMTP_PORT: ${BOARDOM_SMTP_PORT:-}
+      BOARDOM_SMTP_TLS_NAME: ${BOARDOM_SMTP_TLS_NAME:-}
+      BOARDOM_SMTP_USER: ${BOARDOM_SMTP_USER:-}
+      BOARDOM_SMTP_PASSWORD: ${BOARDOM_SMTP_PASSWORD:-}
+      BOARDOM_MAIL_FROM: ${BOARDOM_MAIL_FROM:-}
     volumes:
       - boardom-data:/data
     networks:

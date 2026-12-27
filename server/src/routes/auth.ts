@@ -1,0 +1,236 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type {
+  CodeSent,
+  ConfirmRequest,
+  LoginRequest,
+  PasswordRequest,
+  ResetConfirmRequest,
+  ResetRequest,
+  Session,
+  SignupRequest,
+  User,
+} from '../../../shared/src/api.ts';
+import { LIMITS } from '../../../shared/src/limits.ts';
+import { codeEmail, makeCode, useCode } from '../codes.ts';
+import { clearCookies, refreshCookie, setCookies } from '../cookies.ts';
+import { tx } from '../db.ts';
+import { refuseFor, Refusal, signedIn } from '../http.ts';
+import type { Ctx } from '../http.ts';
+import { clearLoginWait, DAY, HOUR, loginWait, MINUTE, network, overLimit } from '../limits.ts';
+import type { Limit } from '../limits.ts';
+import { alreadySignedUp, passwordChanged, resetCode, signupCode } from '../mails.ts';
+import { checkPassword, needsRehash, passwordProblem } from '../passwords.ts';
+import { endByRefresh, endSessions, refresh, startSession } from '../sessions.ts';
+import type { Issued } from '../sessions.ts';
+
+/** Per network, over everything that checks a password or a code, or sends mail. */
+const PER_NETWORK: Limit = { scope: 'network', max: 60, windowMs: 15 * MINUTE };
+/** Per address, however many networks ask. With five tries a code, this also bounds guessing. */
+const MAILS_PER_HOUR: Limit = { scope: 'mail-hour', max: 5, windowMs: HOUR };
+const MAILS_PER_DAY: Limit = { scope: 'mail-day', max: 15, windowMs: DAY };
+
+const email = { type: 'string', maxLength: LIMITS.email, pattern: '^[!-~]+@[A-Za-z0-9.-]+\\.[A-Za-z0-9-]+$' };
+/** Mail addresses are put between < and >, and in a header. */
+const NOT_IN_EMAIL = /[<>()[\]\\,;:"]|@.*@/;
+const password = { type: 'string', minLength: 1, maxLength: LIMITS.passwordMax };
+const name = { type: 'string', maxLength: LIMITS.name, pattern: '\\S' };
+const id = { type: 'string', format: 'uuid' };
+const code = { type: 'string', pattern: '^\\d{6}$' };
+const body = (properties: Record<string, object>) => ({
+  schema: { body: { type: 'object', properties, required: Object.keys(properties) } },
+});
+
+const badCode = () => new Refusal(400, 'bad_code', 'That code is wrong or has expired.');
+
+interface UserRow {
+  id: string;
+  email: string;
+  name: string;
+  password_hash: string;
+}
+
+export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
+  const { db, config } = ctx;
+  const { secret } = config;
+  /** Spent on an address without an account, so that takes as long as one with. */
+  const nobody = ctx.hash(randomUUID());
+
+  const userByEmail = (address: string) =>
+    db.prepare('SELECT id, email, name, password_hash FROM users WHERE email = ?').get(address) as UserRow | undefined;
+
+  function limitNetwork(req: FastifyRequest): void {
+    refuseFor(overLimit(db, secret, PER_NETWORK, network(req.ip), ctx.now()));
+  }
+
+  function limitMail(address: string): void {
+    for (const limit of [MAILS_PER_HOUR, MAILS_PER_DAY]) refuseFor(overLimit(db, secret, limit, address, ctx.now()));
+  }
+
+  function readEmail(raw: string): string {
+    if (NOT_IN_EMAIL.test(raw)) throw new Refusal(400, 'bad_email', 'Enter a full email address.');
+    return raw.toLowerCase();
+  }
+
+  function refuseWeak(value: string, address: string): void {
+    const problem = passwordProblem(value, address);
+    if (problem) throw new Refusal(400, 'weak_password', problem);
+  }
+
+  function signIn(reply: FastifyReply, issued: Issued): Session {
+    setCookies(reply, issued.refreshToken);
+    return issued.session;
+  }
+
+  app.post<{ Body: SignupRequest }>(
+    '/api/auth/signup',
+    body({ email, password, name }),
+    async (req, reply): Promise<CodeSent> => {
+      if (!config.signup) throw new Refusal(403, 'signup_closed', 'Boardom is not taking new accounts yet.');
+      const address = readEmail(req.body.email);
+      refuseWeak(req.body.password, address);
+      limitNetwork(req);
+      limitMail(address);
+      const passwordHash = await ctx.hash(req.body.password);
+      const request = { purpose: 'signup', email: address, name: req.body.name.trim(), passwordHash } as const;
+      const made = makeCode(db, secret, request, ctx.now());
+      // Same answer either way; only the mail differs, and only its owner reads that.
+      ctx.mail(address, userByEmail(address) ? alreadySignedUp(config.origin) : signupCode(made.code));
+      reply.code(202);
+      return { id: made.id };
+    },
+  );
+
+  app.post<{ Body: ConfirmRequest }>('/api/auth/confirm', body({ id, code }), async (req, reply): Promise<Session> => {
+    limitNetwork(req);
+    const now = ctx.now();
+    const issued = tx(db, () => {
+      const used = useCode(db, secret, 'signup', req.body.id, req.body.code, now);
+      if (!used?.name || !used.passwordHash || userByEmail(used.email)) return null;
+      const user: User = { id: randomUUID(), email: used.email, name: used.name };
+      db.prepare('INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(
+        user.id,
+        user.email,
+        user.name,
+        used.passwordHash,
+        now,
+      );
+      return startSession(db, secret, user, now);
+    });
+    if (!issued) throw badCode();
+    return signIn(reply, issued);
+  });
+
+  app.post<{ Body: LoginRequest }>(
+    '/api/auth/login',
+    body({ email, password }),
+    async (req, reply): Promise<Session> => {
+      const address = readEmail(req.body.email);
+      limitNetwork(req);
+      refuseFor(loginWait(db, secret, address, ctx.now()));
+      const row = userByEmail(address);
+      const right = await checkPassword(req.body.password, row?.password_hash ?? (await nobody));
+      if (!row || !right) throw new Refusal(401, 'bad_login', 'The email or password is wrong.');
+      const stronger = needsRehash(row.password_hash) ? await ctx.hash(req.body.password) : row.password_hash;
+      const issued = tx(db, () => {
+        // Only if the password is still the one checked: it may have been changed meanwhile.
+        const kept = db
+          .prepare('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?')
+          .run(stronger, row.id, row.password_hash);
+        if (kept.changes === 0) return null;
+        clearLoginWait(db, secret, address);
+        return startSession(db, secret, { id: row.id, email: row.email, name: row.name }, ctx.now());
+      });
+      if (!issued) throw new Refusal(401, 'bad_login', 'The email or password is wrong.');
+      return signIn(reply, issued);
+    },
+  );
+
+  app.post('/api/auth/refresh', async (req, reply): Promise<Session> => {
+    const token = refreshCookie(req);
+    const result = token ? refresh(db, secret, token, ctx.now()) : null;
+    if (result?.ok) return signIn(reply, result.issued);
+    if (result?.reused) req.log.warn('a used refresh token came back: its session is ended');
+    clearCookies(reply);
+    throw new Refusal(401, 'signed_out', 'Log in again.');
+  });
+
+  // Works without an access token, which may have expired, and says yes when already logged out.
+  app.post('/api/auth/logout', async (req, reply) => {
+    const token = refreshCookie(req);
+    if (token) endByRefresh(db, token, ctx.now());
+    clearCookies(reply);
+    return reply.code(204).send();
+  });
+
+  app.post('/api/auth/logout-all', async (req, reply) => {
+    endSessions(db, signedIn(ctx, req).user.id, ctx.now());
+    clearCookies(reply);
+    return reply.code(204).send();
+  });
+
+  app.post<{ Body: ResetRequest }>(
+    '/api/auth/reset/request',
+    body({ email }),
+    async (req, reply): Promise<CodeSent> => {
+      const address = readEmail(req.body.email);
+      limitNetwork(req);
+      limitMail(address);
+      const made = makeCode(db, secret, { purpose: 'reset', email: address }, ctx.now());
+      if (userByEmail(address)) ctx.mail(address, resetCode(made.code));
+      reply.code(202);
+      return { id: made.id };
+    },
+  );
+
+  app.post<{ Body: ResetConfirmRequest }>(
+    '/api/auth/reset/confirm',
+    body({ id, code, password }),
+    async (req, reply): Promise<Session> => {
+      limitNetwork(req);
+      refuseWeak(req.body.password, codeEmail(db, req.body.id) ?? '');
+      const passwordHash = await ctx.hash(req.body.password);
+      const now = ctx.now();
+      const issued = tx(db, () => {
+        const used = useCode(db, secret, 'reset', req.body.id, req.body.code, now);
+        const user = used && userByEmail(used.email);
+        if (!user) return null;
+        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, user.id);
+        endSessions(db, user.id, now);
+        clearLoginWait(db, secret, user.email);
+        return startSession(db, secret, { id: user.id, email: user.email, name: user.name }, now);
+      });
+      if (!issued) throw badCode();
+      ctx.mail(issued.session.user.email, passwordChanged(config.origin));
+      return signIn(reply, issued);
+    },
+  );
+
+  app.post<{ Body: PasswordRequest }>(
+    '/api/account/password',
+    body({ current: password, password }),
+    async (req, reply) => {
+      const { user, sessionId } = signedIn(ctx, req);
+      refuseWeak(req.body.password, user.email);
+      // Counted with log-ins: a stolen session must not allow endless guesses here.
+      refuseFor(loginWait(db, secret, user.email, ctx.now()));
+      const row = userByEmail(user.email);
+      if (!row || !(await checkPassword(req.body.current, row.password_hash))) {
+        throw new Refusal(400, 'wrong_password', 'The current password is wrong.');
+      }
+      const passwordHash = await ctx.hash(req.body.password);
+      const changed = tx(db, () => {
+        const done = db
+          .prepare('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?')
+          .run(passwordHash, user.id, row.password_hash);
+        if (done.changes === 0) return false;
+        endSessions(db, user.id, ctx.now(), sessionId);
+        clearLoginWait(db, secret, user.email);
+        return true;
+      });
+      if (!changed) throw new Refusal(400, 'wrong_password', 'The current password is wrong.');
+      ctx.mail(user.email, passwordChanged(config.origin));
+      return reply.code(204).send();
+    },
+  );
+}

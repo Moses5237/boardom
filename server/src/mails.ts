@@ -1,0 +1,29 @@
+/** The text of every email. Plain text: nothing in it comes from what someone typed. */
+export interface Mail {
+  subject: string;
+  text: string;
+}
+
+const EXPIRES = 'It works for 10 minutes.';
+
+export const signupCode = (code: string): Mail => ({
+  subject: `${code} is your Boardom code`,
+  text: `Your code to finish signing up is ${code}. ${EXPIRES}\n\nIf you did not sign up, ignore this email.\n`,
+});
+
+export const alreadySignedUp = (origin: string): Mail => ({
+  subject: 'You already have a Boardom account',
+  text:
+    `Someone tried to sign up to Boardom with this address, which already has an account.\n\n` +
+    `Log in: ${origin}/login\nForgot the password: ${origin}/forgot\n\nIf it was not you, ignore this email.\n`,
+});
+
+export const resetCode = (code: string): Mail => ({
+  subject: `${code} is your Boardom password code`,
+  text: `Your code to set a new password is ${code}. ${EXPIRES}\n\nIf you did not ask for it, ignore this email. Your password stays the same.\n`,
+});
+
+export const passwordChanged = (origin: string): Mail => ({
+  subject: 'Your Boardom password was changed',
+  text: `Your password was changed, and your other browsers were logged out.\n\nIf it was not you, set a new one now: ${origin}/forgot\n`,
+});

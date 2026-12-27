@@ -22,9 +22,22 @@ From then on `~/boardom/deploy/` must stay in place: the shared Caddy reads its 
 
 ## An update
 
-1. `sh scripts/ci.sh` and `bash scripts/linux-test.sh`, both clean.
-2. Back up the database, once there is one worth keeping (F-5).
+1. `sh scripts/ci.sh`, `bash scripts/linux-test.sh` and `sh scripts/browser-test.sh`, all clean.
+2. On the server, `sh ~/boardom/deploy/backup.sh`. It prints where the copy is.
 3. `git archive HEAD | ssh ubuntu@<server> 'tar xf - -C ~/boardom'`, then there `docker compose up -d --build`.
    Files deleted from the repo stay on the server until removed by hand.
 4. `docker compose ps` says healthy, and `docker compose logs app` has no errors.
 5. `docker builder prune -f --reserved-space 2GB`: build layers filled this server's disk once.
+
+## Going back
+
+The previous version may refuse a database the new one has upgraded. Deploy the previous commit as an
+update, then `sh ~/boardom/deploy/restore.sh ~/boardom-backups/<file>` with the backup from before it.
+What was saved since that backup is lost from the site, but the replaced database is kept on the volume.
+
+## Mail and sign-up
+
+1. On the server, in `~/purisms-web`, make the mailbox with `deploy/mail-user.sh add` (never `setup email add`).
+2. Fill in `BOARDOM_SMTP_*` and `BOARDOM_MAIL_FROM` in `~/boardom/.env`, then `docker compose up -d`.
+3. Set `BOARDOM_SIGNUP=open`, sign up with an outside address, and check that the mail passed SPF, DKIM and
+   DMARC. Set it back to `closed` if not.

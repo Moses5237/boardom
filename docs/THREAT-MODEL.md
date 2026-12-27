@@ -21,23 +21,32 @@ STRIDE over the design, written before Milestone 1. Each milestone adds its rows
 
 |       | Threat                                  | What stops it                                                                                                                                               | State                            |
 | ----- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| **S** | Guessing a password                     | scrypt N=2^17; backoff per email; limits per address, kept in the database                                                                                  | Milestone 1                      |
-|       | Using a stolen refresh token            | HttpOnly, Secure, SameSite=Strict cookie; rotated on use; a reused one ends the session                                                                     | Milestone 1                      |
-|       | A request from another site             | Origin check and CSRF value on the cookie route; no CORS headers                                                                                            | Milestone 1                      |
+| **S** | Guessing a password                     | scrypt N=2^17; backoff per email; limits per address, kept in the database                                                                                  | Present, tested                  |
+|       | Using a stolen refresh token            | HttpOnly, Secure, SameSite=Strict cookie; rotated on use; a reused one ends the session                                                                     | Present, tested                  |
+|       | A request from another site             | Exact Origin check on every change; CSRF value for the session cookie; no CORS headers                                                                      | Present, tested                  |
 |       | A false client address                  | `X-Forwarded-For` is trusted only with `BOARDOM_TRUST_PROXY`; the container publishes no port. Another container on the shared network could still forge it | Present                          |
-| **T** | SQL injection                           | Prepared statements only                                                                                                                                    | From Milestone 1                 |
+| **T** | SQL injection                           | Prepared statements only                                                                                                                                    | Present, tested                  |
 |       | Script in a title or description        | Plain text rendered by React; CSP without inline script                                                                                                     | CSP present                      |
 |       | An older build writing a newer database | The server refuses to start                                                                                                                                 | Present, tested                  |
 | **R** | "I didn't do that"                      | JSON log with a request id. No activity history in this plan                                                                                                | Partly                           |
 | **I** | Reading another person's board          | Each object is traced to its board and the role is checked; non-members get 404                                                                             | Milestone 2                      |
-|       | Learning who has an account             | The same answer for known and unknown addresses                                                                                                             | Milestone 1                      |
+|       | Learning who has an account             | The same answer for known and unknown addresses                                                                                                             | Present, tested                  |
 |       | Secrets in logs                         | No query, headers, address or body is logged                                                                                                                | Present, tested                  |
 |       | Errors describing the inside            | One error shape; 5xx says only "internal"                                                                                                                   | Present, tested                  |
 |       | Reading files outside the web folder    | `@fastify/static` with a fixed root                                                                                                                         | Present, tested                  |
 |       | A copied database or backup             | Folder readable only by the app's user; off-host copy encrypted                                                                                             | Folder present; copy Milestone 5 |
 | **D** | Large bodies                            | 64 KB limit; 30 seconds for a request to arrive                                                                                                             | Present, tested                  |
-|       | A sign-in flood using up memory         | Two password checks at once, 24 waiting, then 503                                                                                                           | Milestone 1                      |
+|       | A sign-in flood using up memory         | Two password checks at once, 24 waiting, then 503                                                                                                           | Present, tested                  |
 |       | A full disk                             | Health answers 503 below 200 MB free; container logs capped                                                                                                 | Present, tested                  |
 |       | This app starving the other one         | Memory and process limits on the container                                                                                                                  | Written, not load-tested         |
 | **E** | Breaking out of the container           | Non-root, read-only root, no capabilities, no new privileges                                                                                                | Written, not run                 |
 |       | A bad dependency                        | Exact versions, lockfile, `npm audit`; images pinned by digest                                                                                              | Present                          |
+
+## Accepted
+
+- **Locking someone out on purpose.** Wrong passwords for an address make its next log in wait, up to
+  15 minutes, whoever sent them. Counting per network only would let a botnet guess freely. A password
+  reset clears the wait.
+- **Using up someone's codes.** Asking for codes for an address uses its 5 an hour, 15 a day. The owner then
+  waits; the mail says to ignore it.
+- **Mail in the log on a development machine.** Never over HTTPS, where unsent mail is dropped.

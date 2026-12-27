@@ -2,13 +2,20 @@ import { existsSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { ApiError, Health } from '../../shared/src/api.ts';
+import type { ApiError, Health, Site } from '../../shared/src/api.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
-import { fail } from './http.ts';
+import { fail, Refusal } from './http.ts';
+import type { Ctx } from './http.ts';
+import { smtpMailer } from './mail.ts';
+import type { Mailer } from './mail.ts';
+import type { Mail } from './mails.ts';
+import { Busy, hashPassword } from './passwords.ts';
+import { authRoutes } from './routes/auth.ts';
 
 const BODY_LIMIT = 64 * 1024;
 /** Below this SQLite's next checkpoint or backup may fail, so health says so while writes still work. */
@@ -32,6 +39,11 @@ export interface AppOptions {
   /** Where the log goes; no log when absent. */
   logStream?: { write(line: string): void };
   freeBytes?: (dir: string) => Promise<number>;
+  now?: () => number;
+  /** Replaces the one the settings describe. */
+  mailer?: Mailer;
+  /** Replaces the real, slow one. */
+  hash?: (password: string) => Promise<string>;
 }
 
 async function diskFree(dir: string): Promise<number> {
@@ -62,7 +74,15 @@ const CLIENT_ERRORS: Partial<Record<string, [status: string, answer: ApiError]>>
   HPE_HEADER_OVERFLOW: ['431 Request Header Fields Too Large', TOO_LARGE],
 };
 
-function onError(err: FastifyError, req: FastifyRequest, reply: FastifyReply): FastifyReply {
+function onError(err: FastifyError | Refusal, req: FastifyRequest, reply: FastifyReply): FastifyReply {
+  if (err instanceof Refusal) {
+    if (err.retryAfterMs) reply.header('retry-after', Math.ceil(err.retryAfterMs / 1000));
+    return fail(reply, err.statusCode, err.code, err.message);
+  }
+  if (err instanceof Busy) {
+    req.log.warn('busy: too many password checks');
+    return fail(reply.header('retry-after', 5), 503, 'busy', 'Boardom is busy. Try again in a moment.');
+  }
   const status = err.statusCode ?? 500;
   if (status >= 500) {
     req.log.error({ err }, 'request failed');
@@ -93,7 +113,11 @@ export async function closeWithin(app: FastifyInstance, graceMs: number): Promis
   }
 }
 
-export function buildApp({ config, db, logStream, freeBytes = diskFree }: AppOptions): FastifyInstance {
+/** How long stopping waits for mail being sent. With index.ts's 5 seconds, inside Docker's 10. */
+const MAIL_GRACE_MS = 3000;
+
+export function buildApp(options: AppOptions): FastifyInstance {
+  const { config, db, logStream, freeBytes = diskFree, now = Date.now, hash = hashPassword } = options;
   const headers = securityHeaders(config);
   const app = Fastify({
     logger: logStream && {
@@ -101,6 +125,8 @@ export function buildApp({ config, db, logStream, freeBytes = diskFree }: AppOpt
       // No query string, headers or address (Caddy's log has the address).
       serializers: { req: (req) => ({ method: req.method, path: req.url.split('?')[0] }) },
     },
+    // Wrong types are refused, not turned into the right one.
+    ajv: { customOptions: { coerceTypes: false } },
     trustProxy: config.trustProxy,
     bodyLimit: BODY_LIMIT,
     requestTimeout: REQUEST_TIMEOUT_MS,
@@ -145,7 +171,13 @@ export function buildApp({ config, db, logStream, freeBytes = diskFree }: AppOpt
 
   app.addHook('onRequest', async (req, reply) => {
     reply.headers(headers);
+    // Stricter than HTTP, which lets old versions leave it out: every real client sends it.
     if (!req.headers.host) return fail(reply, 400, BAD_REQUEST.error, BAD_REQUEST.message);
+    // Browsers send Origin with every change, and a page can't forge it.
+    const changes = req.method !== 'GET' && req.method !== 'HEAD';
+    if (changes && req.headers.origin !== config.origin) {
+      return fail(reply, 403, 'bad_origin', 'This request did not come from Boardom.');
+    }
     return undefined;
   });
   app.setErrorHandler(onError);
@@ -163,6 +195,35 @@ export function buildApp({ config, db, logStream, freeBytes = diskFree }: AppOpt
     }
     return { ok: true };
   });
+
+  app.get('/api/site', (): Site => ({ signup: config.signup }));
+
+  const mailer = options.mailer ?? (config.smtp ? smtpMailer(config.smtp) : logMailer);
+  function logMailer(to: string, mail: Mail): Promise<void> {
+    // The code itself only on a development machine: on a real site the log must not open accounts.
+    if (config.https) app.log.error('mail is not set up: nothing was sent');
+    else app.log.info({ to: `${to.slice(0, 1)}…`, ...mail }, 'mail is not set up: not sent');
+    return Promise.resolve();
+  }
+  const sending = new Set<Promise<void>>();
+  const ctx: Ctx = {
+    config,
+    db,
+    now,
+    hash,
+    mail(to, mail) {
+      const sent = mailer(to, mail)
+        .catch((err: unknown) => {
+          app.log.error({ err }, 'mail was not sent');
+        })
+        .finally(() => sending.delete(sent));
+      sending.add(sent);
+    },
+  };
+  app.addHook('onClose', async () => {
+    await Promise.race([Promise.all(sending), sleep(MAIL_GRACE_MS, undefined, { ref: false })]);
+  });
+  authRoutes(app, ctx);
 
   const hasWeb = hasWebBuild(config);
   if (!hasWeb) app.log.warn('no web build: only the API is served');

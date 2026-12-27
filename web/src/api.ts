@@ -1,0 +1,106 @@
+import type { ApiError, Session } from '../../shared/src/api.ts';
+import { strings } from './strings.ts';
+
+/** A refusal from the server, or `offline` when it couldn't be reached. */
+export class CallError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const CSRF_COOKIE = '__Host-boardom_csrf';
+
+function csrf(): string {
+  const pair = document.cookie.split('; ').find((c) => c.startsWith(`${CSRF_COOKIE}=`));
+  return pair?.slice(CSRF_COOKIE.length + 1) ?? '';
+}
+
+async function send<T>(method: 'GET' | 'POST', path: string, body?: object, accessToken?: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/${path}`, {
+      method,
+      headers: {
+        ...(body && { 'content-type': 'application/json' }),
+        ...(method === 'POST' && { 'x-csrf-token': csrf() }),
+        ...(accessToken && { authorization: `Bearer ${accessToken}` }),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new CallError('offline', strings.offline);
+  }
+  if (res.status === 204) return undefined as T;
+  const answer: unknown = await res.json().catch(() => null);
+  if (res.ok && answer !== null) return answer as T;
+  const refusal = answer as Partial<ApiError> | null;
+  throw new CallError(refusal?.error ?? 'unexpected', refusal?.message ?? strings.unexpected);
+}
+
+export const get = <T>(path: string) => send<T>('GET', path);
+export const post = <T>(path: string, body?: object) => send<T>('POST', path, body);
+
+// The access token lives only here, in memory. After a reload the refresh cookie gets a new one.
+let session: Session | null = null;
+const watchers = new Set<() => void>();
+
+export const currentSession = () => session;
+
+export function watchSession(changed: () => void): () => void {
+  watchers.add(changed);
+  return () => watchers.delete(changed);
+}
+
+export function setSession(next: Session | null): void {
+  session = next;
+  for (const changed of watchers) changed();
+}
+
+/** Renewed this long before it runs out, so a request on its way doesn't arrive too late. */
+const EARLY_MS = 60_000;
+
+/**
+ * Gets a new access token from the refresh cookie. All tabs share the cookie and each value works
+ * once, so they take turns. Null when logged out; throws when the server can't be reached, which
+ * says nothing about being logged out.
+ */
+async function renew(): Promise<Session | null> {
+  return navigator.locks.request('boardom-refresh', async () => {
+    if (session && session.expiresAt - Date.now() > EARLY_MS) return session;
+    if (!csrf()) {
+      setSession(null);
+      return null;
+    }
+    try {
+      setSession(await post<Session>('auth/refresh'));
+    } catch (err) {
+      if (!(err instanceof CallError) || err.code !== 'signed_out') throw err;
+      setSession(null);
+    }
+    return session;
+  });
+}
+
+export const openSession = renew;
+
+/** A request as the signed-in person. */
+export async function postSignedIn<T>(path: string, body?: object): Promise<T> {
+  const fresh = await renew();
+  if (!fresh) throw new CallError('signed_out', strings.unexpected);
+  try {
+    return await send<T>('POST', path, body, fresh.accessToken);
+  } catch (err) {
+    if (err instanceof CallError && err.code === 'signed_out') setSession(null);
+    throw err;
+  }
+}
+
+export async function logOut(everywhere: boolean): Promise<void> {
+  if (everywhere) await postSignedIn('auth/logout-all');
+  else await post('auth/logout');
+  setSession(null);
+}

@@ -5,7 +5,55 @@ import { DatabaseSync } from 'node:sqlite';
 export type Db = DatabaseSync;
 
 /** The schema, as ordered steps. Append only: a step that has shipped is never edited. */
-export const MIGRATIONS: readonly string[] = [];
+export const MIGRATIONS: readonly string[] = [
+  // 1: accounts
+  `
+  CREATE TABLE users (
+    id            TEXT PRIMARY KEY,
+    email         TEXT NOT NULL UNIQUE CHECK (email = lower(email)),
+    name          TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at    INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE sessions (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    ended_at   INTEGER
+  ) STRICT;
+  CREATE INDEX sessions_user ON sessions(user_id);
+  CREATE TABLE refresh_tokens (
+    token_hash TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    rotated_at INTEGER,
+    spent_at   INTEGER
+  ) STRICT;
+  CREATE INDEX refresh_tokens_session ON refresh_tokens(session_id);
+  CREATE TABLE email_codes (
+    id            TEXT PRIMARY KEY,
+    purpose       TEXT NOT NULL CHECK (purpose IN ('signup', 'reset')),
+    email         TEXT NOT NULL,
+    name          TEXT,
+    password_hash TEXT,
+    code_hash     TEXT NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    tries         INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX email_codes_email ON email_codes(email);
+  CREATE TABLE rate_limits (
+    key      TEXT PRIMARY KEY,
+    count    INTEGER NOT NULL,
+    reset_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE login_failures (
+    key           TEXT PRIMARY KEY,
+    count         INTEGER NOT NULL,
+    blocked_until INTEGER NOT NULL,
+    last_at       INTEGER NOT NULL
+  ) STRICT;
+  `,
+];
 
 /** How long a write waits for another process's write before it fails. */
 const BUSY_TIMEOUT_MS = 5000;

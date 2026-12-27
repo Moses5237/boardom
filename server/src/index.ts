@@ -2,14 +2,22 @@ import { join } from 'node:path';
 import { buildApp, closeWithin, hasWebBuild } from './app.ts';
 import { readConfig } from './config.ts';
 import { openDb } from './db.ts';
+import { HOUR } from './limits.ts';
+import { purge } from './purge.ts';
 
 const config = readConfig(process.env);
-// Before the database: a start that is going to be refused must not upgrade it first, or the build
-// before this one could no longer open it.
+// Before the database: a start refused for a missing build must not upgrade it first, or the build
+// before this one could no longer open it. (A taken port is only found after, but each container
+// has its own.)
 hasWebBuild(config);
 const db = openDb(join(config.dataDir, 'boardom.db'));
 const app = buildApp({ config, db, logStream: process.stdout });
+purge(db, Date.now());
+const purging = setInterval(() => {
+  purge(db, Date.now());
+}, HOUR);
 app.addHook('onClose', () => {
+  clearInterval(purging);
   db.close();
 });
 
