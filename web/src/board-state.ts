@@ -3,6 +3,7 @@ import type * as api from '../../shared/src/api.ts';
 import type { CardDetails, ChecklistItem, Description, Label, Place } from '../../shared/src/api.ts';
 import { call, CallError, currentSession, watchSession } from './api.ts';
 import type { Method } from './api.ts';
+import { keepDraft } from './drafts.ts';
 import { strings } from './strings.ts';
 
 /** A card, with its details once it has been opened. */
@@ -230,6 +231,10 @@ export class BoardStore {
       }
       this.saved = this.opened && details ? changeCard(fresh, this.opened, { details }) : fresh;
       this.show(this.waiting.length ? {} : { problem: '' });
+      // Its card was deleted somewhere else, so nobody can get to it any more.
+      if (this.opened && this.state.board && !findCard(this.state.board, this.opened)) {
+        keepDraft(this.userId, this.opened, null);
+      }
     } catch (err) {
       if (this.closed || mine !== this.loads) return;
       const { code, message } = asCallError(err);

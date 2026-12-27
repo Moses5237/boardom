@@ -56,15 +56,16 @@ export function CardDialog(props: CardDialogProps) {
               }}
             />
             <MoveForm {...{ board, list, card, index, actions, close }} />
-            <h3>{strings.deleteCard}</h3>
-            <DeleteButton
-              label={strings.deleteCard}
-              question={strings.askCard(card.title)}
-              onDelete={() => {
-                close();
-                actions.deleteCard(card);
-              }}
-            />
+            <section aria-label={strings.deleteCard}>
+              <DeleteButton
+                label={strings.deleteCard}
+                question={strings.askCard(card.title)}
+                onDelete={() => {
+                  close();
+                  actions.deleteCard(card);
+                }}
+              />
+            </section>
           </>
         ) : (
           <>

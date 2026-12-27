@@ -63,7 +63,10 @@ export async function makeBoard(page: Page): Promise<void> {
     await quickAdd(page, 'New list', title);
     await expect(list(page, title)).toBeVisible();
   }
+  // Changes are sent one by one, so once the last is answered all are saved.
+  const last = page.waitForResponse((r) => r.request().postData()?.includes('"eggs"') === true);
   for (const title of ['milk', 'bread', 'eggs']) await quickAdd(page, 'New card in To do', title);
+  expect((await last).ok()).toBe(true);
   await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
 }
 

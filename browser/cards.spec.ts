@@ -194,3 +194,25 @@ test('a full card and the labels pass the accessibility rules on a small phone',
   await page.setViewportSize({ width: 320, height: 640 });
   await checkAccessible(page);
 });
+
+test('text typed on a card goes when the card is deleted, here or somewhere else', async ({ page }) => {
+  const drafts = () => page.evaluate(() => Object.keys(sessionStorage).length);
+  await button(page, 'milk').click();
+  await description(page).fill('Two litres.');
+  expect(await drafts()).toBe(1);
+  await button(page, 'Delete card').click();
+  await button(page, 'Delete').click();
+  await expect.poll(drafts).toBe(0);
+
+  await button(page, 'bread').click();
+  await description(page).fill('Brown.');
+  await button(page, 'Close').click();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await button(other, 'bread').click();
+  await button(other, 'Delete card').click();
+  await settled(other, () => button(other, 'Delete').click(), '/api/cards/');
+  expect(await drafts()).toBe(1);
+  await button(page, 'bread').click();
+  await expect.poll(drafts).toBe(0);
+});

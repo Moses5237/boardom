@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CardDetails } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
 import { CallError } from './api.ts';
@@ -24,6 +24,12 @@ export function DescriptionForm({ store, cardId, details }: DescriptionProps) {
   const unsaved = draft !== null && draft.text !== details.description;
   const newer = unsaved && draft.revision !== details.revision;
 
+  // Someone saved exactly this meanwhile. The box still holds it.
+  const settled = draft !== null && !unsaved;
+  useEffect(() => {
+    if (settled) keepDraft(store.userId, cardId, null);
+  }, [settled, store, cardId]);
+
   function keep(next: Draft | null): void {
     keepDraft(store.userId, cardId, next);
     setDraft(next);
@@ -40,8 +46,9 @@ export function DescriptionForm({ store, cardId, details }: DescriptionProps) {
       // Typed on while it was being saved.
       keep(now.text === draft.text ? null : { text: now.text, revision: kept.revision });
     } catch (err) {
+      setProblem(err instanceof CallError ? err.message : strings.unexpected);
+      // Brings the newer text, to show beside this one.
       if (err instanceof CallError && err.code === 'conflict') await store.load();
-      else setProblem(err instanceof CallError ? err.message : strings.unexpected);
     } finally {
       setBusy(false);
       box.current?.focus();

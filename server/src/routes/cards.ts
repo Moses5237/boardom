@@ -39,7 +39,7 @@ import type { ById } from './common.ts';
 
 /** Per person. Descriptions are the largest thing one can store. */
 const DESCRIPTIONS: Limit = { scope: 'descriptions', max: 600, windowMs: HOUR };
-/** 20,000 characters of four bytes each, and what goes around them. */
+/** 20,000 characters as a browser sends them, at most four bytes each, and what goes around them. */
 const DESCRIPTION_BYTES = 128 * 1024;
 
 const label = {
@@ -102,8 +102,10 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
         const text = `SELECT coalesce(sum(length(c.description)), 0) AS n FROM cards c
                       JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?`;
         // Making it shorter is always fine.
-        const grows = wanted.length > now.description.length;
-        if (grows && count(text, boardId) + wanted.length - now.description.length > LIMITS.boardText) {
+        // Counted by the database too, which takes an emoji for one.
+        const length = (t: string) => count('SELECT length(?) AS n', t);
+        const more = length(wanted) - length(now.description);
+        if (more > 0 && count(text, boardId) + more > LIMITS.boardText) {
           throw full('The descriptions on a board', LIMITS.boardText, 'characters');
         }
         const revision = now.revision + 1;

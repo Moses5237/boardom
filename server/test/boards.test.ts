@@ -512,10 +512,14 @@ test('descriptions stop at their size: one, a whole board, and how many an hour'
   assert.equal((await save(b, 'x'.repeat(6))).body.error, 'full');
   assert.equal((await save(b, 'x'.repeat(5))).status, 200);
   assert.equal((await save(a, 'short', 1)).status, 200);
+  // An emoji counts for one, in the new text as in what is there.
+  db.prepare('UPDATE cards SET description = ? WHERE id = ?').run('😀'.repeat(LIMITS.boardText - 15), a);
+  assert.equal((await save(b, '😀'.repeat(15), 1)).status, 200);
+  assert.equal((await save(b, '😀'.repeat(16), 2)).body.error, 'full');
   db.prepare('UPDATE rate_limits SET count = 600').run();
-  assert.equal((await save(b, 'more', 1)).status, 429);
+  assert.equal((await save(b, 'more', 2)).status, 429);
   clock.now += HOUR;
-  assert.equal((await save(b, 'more', 1)).status, 200);
+  assert.equal((await save(b, 'more', 2)).status, 200);
 });
 
 test('labels belong to a board, and go from its cards when deleted', async (t) => {

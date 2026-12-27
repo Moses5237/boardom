@@ -21,6 +21,7 @@ import {
   setLabel,
 } from './board-state.ts';
 import type { BoardStore, Card } from './board-state.ts';
+import { keepDraft } from './drafts.ts';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';
 
@@ -50,6 +51,10 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
       apply: (b) => changeCard(b, card.id, what),
       send: (request) => request('PATCH', `cards/${card.id}`, what),
     });
+  /** What was typed for cards that are gone goes too. */
+  const dropDrafts = (cards: Card[]) => (saved: boolean) => {
+    if (saved) for (const { id } of cards) keepDraft(store.userId, id, null);
+  };
   /** Tells what was done once it is saved; a refusal has its own message. */
   const tellWhen = (saved: Promise<boolean>, news: News) => {
     void saved.then((ok) => {
@@ -185,11 +190,13 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
       const at = store.state.board && findCard(store.state.board, card.id);
       const near = at && (at.list.cards[at.index + 1] ?? at.list.cards[at.index - 1]);
       if (at) focus(near ? `card:${near.id}` : `add:${at.list.id}`);
-      void store.change({
-        label: strings.deletingOf(card.title),
-        apply: (b) => removeCard(b, card.id),
-        send: (request) => evenIfGone(request('DELETE', `cards/${card.id}`)),
-      });
+      void store
+        .change({
+          label: strings.deletingOf(card.title),
+          apply: (b) => removeCard(b, card.id),
+          send: (request) => evenIfGone(request('DELETE', `cards/${card.id}`)),
+        })
+        .then(dropDrafts([card]));
     },
 
     addList: (title: string) => {
@@ -221,11 +228,13 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
       const at = lists.findIndex((l) => l.id === id);
       const near = lists[at + 1] ?? lists[at - 1];
       focus(near ? `list:${near.id}` : 'add:list');
-      void store.change({
-        label: strings.deletingOf(title),
-        apply: (b) => removeList(b, id),
-        send: (request) => evenIfGone(request('DELETE', `lists/${id}`)),
-      });
+      void store
+        .change({
+          label: strings.deletingOf(title),
+          apply: (b) => removeList(b, id),
+          send: (request) => evenIfGone(request('DELETE', `lists/${id}`)),
+        })
+        .then(dropDrafts(lists[at]?.cards ?? []));
     },
 
     renameBoard: (title: string) => {
@@ -236,6 +245,7 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
       });
     },
     deleteBoard: (title: string) => {
+      const cards = (store.state.board?.lists ?? []).flatMap((l) => l.cards);
       void store
         .change({
           label: strings.deletingOf(title),
@@ -244,6 +254,7 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
         })
         .then((ok) => {
           if (!ok) return;
+          dropDrafts(cards)(true);
           forgetBoard(boardId);
           // By then the person may be on another page.
           if (window.location.pathname === `/b/${boardId}`) go('/', 'replace');

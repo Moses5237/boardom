@@ -258,8 +258,10 @@ test('unsent changes survive a log-out in another tab, and go out when the same 
 test('a delete whose answer was lost is taken as done by Try again', async ({ page }) => {
   await makeBoard(page);
   await page.route('**/api/cards/*', async (route) => {
+    // Opening the card reads it first.
+    if (route.request().method() !== 'DELETE') return route.continue();
     await route.fetch();
-    await route.abort();
+    return route.abort();
   });
   await button(page, 'bread').click();
   await button(page, 'Delete card').click();
