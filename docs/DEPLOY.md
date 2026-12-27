@@ -40,7 +40,8 @@ update, then `sh ~/boardom/deploy/restore.sh ~/boardom-backups/<file>` with the 
 What was saved since that backup is lost from the site, everyone has to log in again,
 and passwords changed since are the old ones again.
 
-The replaced database stays on the volume as `boardom.db.before-restore-<time>`. It holds accounts, so delete
+The replaced database stays on the volume as `boardom.db.before-restore-<time>`. Files with the same
+`<time>` and `-wal` or `-journal` at the end belong to it: copy them together. It holds accounts, so delete
 it once the restore has proved good: `docker compose exec app sh -c 'rm /data/boardom.db.before-restore-*'`.
 
 ## Mail and sign-up

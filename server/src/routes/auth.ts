@@ -19,7 +19,7 @@ import type { Purpose } from '../codes.ts';
 import { refuseFor, Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
 import { clearLoginWait, DAY, HOUR, loginWait, MINUTE, network, overLimit } from '../limits.ts';
-import type { Limit } from '../limits.ts';
+import type { Limit, Who } from '../limits.ts';
 import { alreadySignedUp, passwordChanged, resetCode, signupCode } from '../mails.ts';
 import { Busy, checkPassword, needsRehash, passwordProblem, refuseIfBusy } from '../passwords.ts';
 import { endByRefresh, endSessions, refresh, startSession } from '../sessions.ts';
@@ -45,9 +45,6 @@ const code = { type: 'string', minLength: 1, maxLength: 20 };
 const body = (properties: Record<string, object>) => ({
   schema: { body: { type: 'object', properties, required: Object.keys(properties) } },
 });
-
-/** The count of wrong passwords shared by browsers that have logged in to an address before. */
-const knownKey = (address: string) => `known|${address}`;
 
 const badCode = () => new Refusal(400, 'bad_code', 'That code is wrong or has expired.');
 
@@ -143,7 +140,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       limitNetwork(req);
       const row = userByEmail(address);
       const stored = row?.password_hash ?? (await nobody);
-      const who = isKnownBrowser(req, secret, address, ctx.now()) ? knownKey(address) : address;
+      const kind = isKnownBrowser(req, secret, address, ctx.now()) ? 'known' : 'address';
+      const who: Who = { kind, id: address };
       // No await from here to the check, so a burst can't slip past the count.
       refuseIfBusy();
       refuseFor(loginWait(db, secret, who, ctx.now()));
@@ -227,8 +225,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         if (!user) return null;
         db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, user.id);
         endSessions(db, user.id, now);
-        clearLoginWait(db, secret, user.email);
-        clearLoginWait(db, secret, knownKey(user.email));
+        clearLoginWait(db, secret, { kind: 'address', id: user.email });
+        clearLoginWait(db, secret, { kind: 'known', id: user.email });
         return startSession(db, secret, { id: user.id, email: user.email, name: user.name }, now);
       });
       if (!issued) throw badCode();
@@ -245,7 +243,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       limitNetwork(req);
       refuseWeak(req.body.password, user.email);
       // Counted for this session: it bounds a thief's guesses, and a stranger's wrong log-ins don't count.
-      const who = `session|${sessionId}`;
+      const who: Who = { kind: 'session', id: sessionId };
       refuseIfBusy();
       refuseFor(loginWait(db, secret, who, ctx.now()));
       const row = userByEmail(user.email);

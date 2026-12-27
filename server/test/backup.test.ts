@@ -179,3 +179,26 @@ test('a rollback journal left behind is set aside too, and a refused restore lea
   assert.equal(existsSync(`${live}-journal`), false);
   assert.equal(readFileSync(`${String(kept)}-journal`, 'utf8'), 'left behind');
 });
+
+test('a kept database is put back with the rows that are only in its log', (t) => {
+  const dir = dataDir(t);
+  const live = join(dir, 'boardom.db');
+  let db = openDb(live);
+  addUser(db, 'old');
+  const file = save(dir, at(1));
+  addUser(db, 'new');
+  // As a killed server leaves them.
+  for (const part of ['', '-wal']) copyFileSync(live + part, join(dir, `killed${part}`));
+  db.close();
+  for (const part of ['', '-wal']) copyFileSync(join(dir, `killed${part}`), live + part);
+  const kept = restore(dir, file, at(2));
+  assert.ok(kept);
+  restore(dir, kept, at(3));
+  db = openDb(live);
+  assert.deepEqual(users(db), ['new', 'old']);
+  db.close();
+  assert.deepEqual(
+    readdirSync(dir).filter((name) => name.includes('.next')),
+    [],
+  );
+});

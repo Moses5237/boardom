@@ -594,3 +594,15 @@ test('a reset also clears the wait of the browser that did it', async (t) => {
   await b.post('auth/logout');
   assert.equal((await b.post('auth/login', { ...ADA, password })).status, 200);
 });
+
+test('no typed address reaches the count of known browsers or of sessions', async (t) => {
+  const { browser, db } = setUp(t);
+  const owner = browser();
+  await owner.signUp();
+  await owner.post('auth/logout');
+  const session = String(db.prepare('SELECT id FROM sessions').get()?.['id']);
+  for (const email of [`known|${ADA.email}`, `known${ADA.email}`, `session|${session}@example.org`]) {
+    for (let i = 0; i < 5; i++) await browser('203.0.113.5').post('auth/login', { email, password: 'wrong' });
+  }
+  assert.equal((await owner.post('auth/login', ADA)).status, 200);
+});

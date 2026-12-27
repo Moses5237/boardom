@@ -38,11 +38,21 @@ export function overLimit(db: Db, secret: Buffer, limit: Limit, key: string, now
 const FREE_TRIES = 5;
 const MAX_WAIT_MS = 15 * MINUTE;
 
-/** Counts one try at a password by `who`: an address, a browser it knows, or a session. How long to wait when it may not go ahead, else 0. After
+/** Whose wrong passwords are counted. The kind is part of the key, so an address someone types can't be
+ *  made to match another kind. */
+export interface Who {
+  /** An address; all browsers that have logged in to it before; or one session. */
+  kind: 'address' | 'known' | 'session';
+  id: string;
+}
+
+const loginKey = (secret: Buffer, who: Who) => keyOf(secret, `login-${who.kind}`, who.id);
+
+/** Counts one try at a password. How long to wait when it may not go ahead, else 0. After
  *  five tries each further one doubles the wait. Counted before the slow check, so a burst sent
  *  together can't all slip past. */
-export function loginWait(db: Db, secret: Buffer, who: string, now: number): number {
-  const key = keyOf(secret, 'login', who);
+export function loginWait(db: Db, secret: Buffer, who: Who, now: number): number {
+  const key = loginKey(secret, who);
   const row = db.prepare('SELECT count, blocked_until, last_at FROM login_failures WHERE key = ?').get(key) as
     { count: number; blocked_until: number; last_at: number } | undefined;
   if (row && row.blocked_until > now) return row.blocked_until - now;
@@ -56,8 +66,8 @@ export function loginWait(db: Db, secret: Buffer, who: string, now: number): num
   return 0;
 }
 
-export function clearLoginWait(db: Db, secret: Buffer, who: string): void {
-  db.prepare('DELETE FROM login_failures WHERE key = ?').run(keyOf(secret, 'login', who));
+export function clearLoginWait(db: Db, secret: Buffer, who: Who): void {
+  db.prepare('DELETE FROM login_failures WHERE key = ?').run(loginKey(secret, who));
 }
 
 /** One home or office: an IPv4 address, or an IPv6 /64, since one line is given all of those. */

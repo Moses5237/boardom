@@ -81,22 +81,33 @@ function endAccess(path: string, now: Date): void {
 
 const PARTS = ['', '-wal', '-shm', '-journal'];
 
+function copyAll(from: string, to: string): string[] {
+  const parts = PARTS.filter((part) => existsSync(from + part));
+  for (const part of parts) copyFileSync(from + part, to + part);
+  return parts;
+}
+
+function removeAll(path: string): void {
+  for (const part of PARTS) rmSync(path + part, { force: true });
+}
+
 /** The database being replaced is kept beside it, exactly as it was, with its logs. Returns its path, or
- *  null when there was none. */
+ *  null when there was none. `from` may be such a kept one: rows that are only in its log come too. */
 export function restore(dataDir: string, from: string, now: Date): string | null {
-  check(from);
   const live = join(dataDir, 'boardom.db');
   const next = `${live}.next`;
   const kept = `${live}.before-restore-${stamp(now)}`;
-  const parts = PARTS.filter((part) => existsSync(live + part));
   try {
-    copyFileSync(from, next);
+    removeAll(next);
+    if (!copyAll(from, next).includes('')) throw new Error(`no such file: ${from}`);
+    check(next);
     endAccess(next, now);
-    for (const part of parts) copyFileSync(live + part, kept + part);
+    let parts: string[];
     try {
+      parts = copyAll(live, kept);
       if (existsSync(live)) refuseIfInUse(live);
     } catch (err) {
-      for (const part of parts) rmSync(kept + part, { force: true });
+      removeAll(kept);
       throw err;
     }
     // A log left beside the restored file would be played into it.
@@ -104,7 +115,7 @@ export function restore(dataDir: string, from: string, now: Date): string | null
     renameSync(next, live);
     return parts.length ? kept : null;
   } finally {
-    rmSync(next, { force: true });
+    removeAll(next);
   }
 }
 
