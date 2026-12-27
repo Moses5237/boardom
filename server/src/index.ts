@@ -1,0 +1,30 @@
+import { join } from 'node:path';
+import { buildApp, closeWithin } from './app.ts';
+import { readConfig } from './config.ts';
+import { openDb } from './db.ts';
+
+const config = readConfig(process.env);
+const db = openDb(join(config.dataDir, 'boardom.db'));
+const app = buildApp({ config, db, logStream: process.stdout });
+app.addHook('onClose', () => {
+  db.close();
+});
+
+/** Docker kills the process 10 seconds after asking it to stop. */
+const STOP_GRACE_MS = 5000;
+
+/** Finish the requests under way, close the database, and leave. */
+function stop(signal: string): void {
+  app.log.info({ signal }, 'stopping');
+  closeWithin(app, STOP_GRACE_MS).then(
+    () => process.exit(0),
+    (err: unknown) => {
+      app.log.error({ err }, 'stopping failed');
+      process.exit(1);
+    },
+  );
+}
+process.once('SIGTERM', stop);
+process.once('SIGINT', stop);
+
+await app.listen({ host: config.host, port: config.port });

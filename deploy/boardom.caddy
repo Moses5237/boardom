@@ -1,0 +1,19 @@
+# The Boardom site, mounted into the server's Caddy under /etc/caddy/sites/. That Caddy serves other
+# sites too, and refuses its whole configuration over one bad line, so this file depends on nothing
+# in the others, and `caddy validate` runs on the whole configuration before every reload.
+# BOARDOM_DOMAIN is set on the Caddy container; until then this is a plain-HTTP name nothing points
+# at. The DNS record comes before the setting, or Caddy can't get the certificate.
+{$BOARDOM_DOMAIN:http://boardom.invalid} {
+	encode zstd gzip
+	reverse_proxy boardom-app:8788
+	# The address, time and page only: no query, headers or TLS details.
+	log {
+		output stdout
+		format filter {
+			request>headers delete
+			request>tls delete
+			resp_headers delete
+			request>uri regexp "\?.*" "?REDACTED"
+		}
+	}
+}

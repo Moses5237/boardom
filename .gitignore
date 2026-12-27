@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.tsbuildinfo
+# Local database and secrets
+data/
+server/data/
+.env
+.env.*
+!.env.example
+# Editors / tools
+.idea/
+.vscode/
+.claude/
+*.log
+# Release archives made by hand for a deploy: never committed.
+*.tgz

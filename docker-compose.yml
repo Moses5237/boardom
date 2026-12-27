@@ -1,0 +1,36 @@
+# One container. It publishes no port: the server's Caddy reaches it over the shared Docker network
+# by the name boardom-app (deploy/boardom.caddy).
+name: boardom
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      BOARDOM_TRUST_PROXY: 'true' # the client's address comes from Caddy's X-Forwarded-For
+      BOARDOM_HTTPS: 'true'
+    volumes:
+      - boardom-data:/data
+    networks:
+      proxy:
+        aliases: [boardom-app]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+
+networks:
+  proxy:
+    external: true
+    name: ${BOARDOM_PROXY_NETWORK:?set BOARDOM_PROXY_NETWORK in .env to the network Caddy is on}
+
+volumes:
+  boardom-data:
