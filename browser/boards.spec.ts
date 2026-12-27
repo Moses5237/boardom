@@ -254,3 +254,59 @@ test('a link to a board opens it after logging in', async ({ page }) => {
   await button(page, 'Log in').click();
   await expect(heading(page, 'Home')).toBeVisible();
 });
+
+test('unsent changes survive a log-out in another tab, and go out when the same person is back', async ({ page }) => {
+  await makeBoard(page);
+  const address = page.url();
+  const other = await page.context().newPage();
+  await other.goto(`${server.origin}/account`);
+  await page.route('**/api/**', (route) => route.abort());
+  await quickAdd(page, 'New card in Shop', 'cheese');
+  await expect(page.getByText('1 change is not saved yet.')).toBeVisible();
+  await button(other, 'Log out').click();
+  await expect(heading(page, 'Log in')).toBeVisible();
+  await page.unroute('**/api/**');
+  await field(page, 'Email').fill('ada@example.org');
+  await field(page, 'Password').fill(PASSWORD);
+  await settled(page, () => button(page, 'Log in').click(), '/cards');
+  await other.goto(address);
+  await expectCards(other, 'Shop', ['cheese']);
+});
+
+test('a delete whose answer was lost is taken as done by Try again', async ({ page }) => {
+  await makeBoard(page);
+  await page.route('**/api/cards/*', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await button(page, 'bread').click();
+  await button(page, 'Delete card').click();
+  await button(page, 'Delete').click();
+  await expect(page.getByText('1 change is not saved yet.')).toBeVisible();
+  await page.unroute('**/api/cards/*');
+  await button(page, 'Try again').click();
+  await expect(page.getByText('not saved yet')).toBeHidden();
+  await expect(page.getByText('Not saved:')).toBeHidden();
+  await expectCards(page, 'To do', ['milk', 'eggs']);
+});
+
+test('Undo pressed twice undoes once', async ({ page }) => {
+  await makeBoard(page);
+  await settled(page, () => status(page, 'milk').selectOption('done'), '/api/cards/');
+  await expect(button(page, 'Undo')).toBeVisible();
+  // In a text field Ctrl+Z undoes typing.
+  await status(page, 'milk').focus();
+  let sent = 0;
+  await page.route('**/api/cards/*', async (route) => {
+    sent++;
+    // Slow, so that the second press comes before the first is saved.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('Undone.')).toBeVisible();
+  await settled(page, () => status(page, 'bread').selectOption('done'), '/api/cards/');
+  await expect(status(page, 'milk')).toHaveValue('waiting');
+  expect(sent).toBe(2);
+});

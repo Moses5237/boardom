@@ -33,6 +33,14 @@ From then on `~/boardom/deploy/` must stay in place: the shared Caddy reads its 
 4. `docker compose ps` says healthy, and `docker compose logs app` has no errors.
 5. `docker builder prune -f --reserved-space 2GB`: build layers filled this server's disk once.
 
+## Daily backup
+
+One line in the server's `crontab -e`, for 03:17 each night. The log holds only the last run:
+
+`17 3 * * * sh $HOME/boardom/deploy/backup.sh >$HOME/boardom-backups/last-run.log 2>&1`
+
+The copies stay on this server. An encrypted one elsewhere is still to come (F-8).
+
 ## Going back
 
 The previous version may refuse a database the new one has upgraded. Deploy the previous commit as an

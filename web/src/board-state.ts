@@ -95,7 +95,7 @@ interface BoardState {
 }
 
 /** Nothing is wrong with the change itself: it is kept, to be sent again. */
-const PASSING = new Set(['offline', 'busy', 'too_many_tries', 'unexpected']);
+const PASSING = new Set(['signed_out', 'offline', 'busy', 'too_many_tries', 'unexpected']);
 
 const asCallError = (err: unknown) =>
   err instanceof CallError ? err : new CallError('unexpected', strings.unexpected);
@@ -242,13 +242,22 @@ export class BoardStore {
 
 const stores = new Map<string, BoardStore>();
 
-/** What one person did is never sent as another. */
+let lastUser: string | undefined;
+
+/** Being logged out keeps what is waiting: the same person may come back, and an unreachable server looks
+ *  the same. Someone else logging in ends it, so what one person did is never sent as another. */
 watchSession(() => {
   const now = currentSession()?.user.id;
+  const back = lastUser === undefined;
+  lastUser = now;
+  if (now === undefined) return;
   for (const [id, store] of stores) {
-    if (store.userId === now) continue;
-    store.close();
-    stores.delete(id);
+    if (store.userId !== now) {
+      store.close();
+      stores.delete(id);
+    } else if (back && store.state.unsaved > 0) {
+      void store.retry();
+    }
   }
 });
 
@@ -280,7 +289,7 @@ export function useBoard(id: string, userId: string): BoardStore {
   const store = storeOf(id, userId);
   useSyncExternalStore(store.watch, () => store.state);
   useEffect(() => {
-    void store.load();
+    void store.retry();
   }, [store]);
   return store;
 }

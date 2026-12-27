@@ -61,7 +61,8 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { db } = ctx;
   const count = (sql: string, id: string) => (db.prepare(sql).get(id) as { n: number }).n;
 
-  /** Only for what is really made: sending again what was saved is never refused. */
+  /** Only for what is really made: sending again what was saved is never refused. A refusal rolls back,
+   *  its own count too, so the count stays at the limit. */
   function limitCreates(userId: string): void {
     refuseFor(overLimit(db, ctx.config.secret, CREATES, userId, ctx.now()), 'That was a lot in one hour.');
   }

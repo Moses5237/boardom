@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { News } from './board-actions.ts';
 import { strings } from './strings.ts';
 
@@ -9,7 +9,12 @@ const SHOWN_MS = 10_000;
 export function NewsBar({ news }: { news: News | null }) {
   const [held, setHeld] = useState(false);
   const [seen, setSeen] = useState<News | null>(null);
-  const undo = news?.undo?.run;
+  const [used, setUsed] = useState<News | null>(null);
+  const way = news === used ? undefined : news?.undo;
+  const undo = useCallback(() => {
+    setUsed(news);
+    way?.run();
+  }, [news, way]);
   const shown = news !== null && seen !== news;
 
   useEffect(() => {
@@ -23,7 +28,7 @@ export function NewsBar({ news }: { news: News | null }) {
   }, [news, held]);
 
   useEffect(() => {
-    if (!undo) return undefined;
+    if (!way) return undefined;
     const press = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       // In a text field it undoes typing.
@@ -35,7 +40,7 @@ export function NewsBar({ news }: { news: News | null }) {
     return () => {
       window.removeEventListener('keydown', press);
     };
-  }, [undo]);
+  }, [way, undo]);
 
   const hold = () => {
     setHeld(true);
@@ -48,7 +53,7 @@ export function NewsBar({ news }: { news: News | null }) {
       {shown && (
         <>
           <p>{news.text}</p>
-          {undo && (
+          {way && (
             <button
               type="button"
               className="quiet"
