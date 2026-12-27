@@ -18,7 +18,7 @@ function csrf(): string {
   return pair?.slice(CSRF_COOKIE.length + 1) ?? '';
 }
 
-export type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 async function send<T>(method: Method, path: string, body?: object, accessToken?: string): Promise<T> {
   let res: Response;

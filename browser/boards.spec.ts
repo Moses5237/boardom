@@ -1,6 +1,20 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { button, checkAccessible, field, heading, PASSWORD, signUp } from './pages.ts';
+import {
+  button,
+  card,
+  checkAccessible,
+  expectCards,
+  field,
+  heading,
+  list,
+  makeBoard,
+  PASSWORD,
+  quickAdd,
+  settled,
+  signUp,
+  status,
+} from './pages.ts';
 import { startServer } from './server.ts';
 
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -12,38 +26,6 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(async () => {
   await server.stop();
 });
-
-const list = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
-const card = (page: Page, title: string) => page.getByRole('listitem').filter({ hasText: title });
-const status = (page: Page, title: string) => page.getByLabel(`Status of ${title}`);
-
-async function quickAdd(page: Page, label: string, title: string): Promise<void> {
-  await field(page, label).fill(title);
-  await field(page, label).press('Enter');
-}
-
-const cardsIn = (where: Locator) => where.getByRole('listitem').getByRole('button').allTextContents();
-const expectCards = (page: Page, title: string, cards: string[]) =>
-  expect.poll(() => cardsIn(list(page, title))).toEqual(cards);
-
-/** A board with To do: milk, bread, eggs, and an empty list Shop. */
-async function makeBoard(page: Page): Promise<void> {
-  await field(page, 'Title').fill('Home');
-  await button(page, 'Add board').click();
-  await expect(heading(page, 'Home')).toBeVisible();
-  for (const title of ['To do', 'Shop']) {
-    await quickAdd(page, 'New list', title);
-    await expect(list(page, title)).toBeVisible();
-  }
-  for (const title of ['milk', 'bread', 'eggs']) await quickAdd(page, 'New card in To do', title);
-  await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
-}
-
-/** Waits until the server has what the page shows. */
-const settled = async (page: Page, act: () => Promise<unknown>, path: string) => {
-  const [answer] = await Promise.all([page.waitForResponse((r) => r.url().includes(path)), act()]);
-  expect(answer.ok()).toBe(true);
-};
 
 test('lists, cards and their status are still there after a reload', async ({ page }) => {
   await makeBoard(page);
@@ -90,9 +72,9 @@ test('a card is moved with the keyboard alone, and the move undone with Ctrl+Z',
   await tabTo(page, button(page, 'bread'));
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'bread' });
-  await tabTo(page, dialog.getByLabel('List'));
+  await tabTo(page, dialog.getByLabel('List', { exact: true }));
   await page.keyboard.press('S');
-  await expect(dialog.getByLabel('List').locator('option:checked')).toHaveText('Shop');
+  await expect(dialog.getByLabel('List', { exact: true }).locator('option:checked')).toHaveText('Shop');
   await tabTo(page, button(page, 'Move'));
   await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();

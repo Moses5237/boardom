@@ -1,6 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { startServer } from './server.ts';
 
 // What the tests of every area share.
@@ -40,3 +40,35 @@ export async function checkAccessible(page: Page): Promise<void> {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 }
+
+export const list = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
+export const card = (page: Page, title: string) => page.getByRole('listitem').filter({ hasText: title });
+export const status = (page: Page, title: string) => card(page, title).getByLabel(`Status of ${title}`);
+
+export async function quickAdd(page: Page, label: string, title: string): Promise<void> {
+  await field(page, label).fill(title);
+  await field(page, label).press('Enter');
+}
+
+const cardsIn = (where: Locator) => where.getByRole('listitem').getByRole('button').allTextContents();
+export const expectCards = (page: Page, title: string, cards: string[]) =>
+  expect.poll(() => cardsIn(list(page, title))).toEqual(cards);
+
+/** A board with To do: milk, bread, eggs, and an empty list Shop. */
+export async function makeBoard(page: Page): Promise<void> {
+  await field(page, 'Title').fill('Home');
+  await button(page, 'Add board').click();
+  await expect(heading(page, 'Home')).toBeVisible();
+  for (const title of ['To do', 'Shop']) {
+    await quickAdd(page, 'New list', title);
+    await expect(list(page, title)).toBeVisible();
+  }
+  for (const title of ['milk', 'bread', 'eggs']) await quickAdd(page, 'New card in To do', title);
+  await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
+}
+
+/** Waits until the server has what the page shows. */
+export const settled = async (page: Page, act: () => Promise<unknown>, path: string) => {
+  const [answer] = await Promise.all([page.waitForResponse((r) => r.url().includes(path)), act()]);
+  expect(answer.ok()).toBe(true);
+};

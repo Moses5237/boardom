@@ -1,8 +1,14 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import type { Board, Card, List, Place } from '../../shared/src/api.ts';
+import type * as api from '../../shared/src/api.ts';
+import type { CardDetails, ChecklistItem, Description, Label, Place } from '../../shared/src/api.ts';
 import { call, CallError, currentSession, watchSession } from './api.ts';
 import type { Method } from './api.ts';
 import { strings } from './strings.ts';
+
+/** A card, with its details once it has been opened. */
+export type Card = api.Card & { details?: CardDetails };
+export type List = Omit<api.List, 'cards'> & { cards: Card[] };
+export type Board = Omit<api.Board, 'lists'> & { lists: List[] };
 
 // What a change does to a board. Each gives back a new board, and leaves alone what has gone. Doing one
 // twice is the same as once: a change is done again on top of a board that may have it already.
@@ -34,8 +40,53 @@ export const addCard = (board: Board, listId: string, card: Card): Board =>
     ? board
     : mapLists(board, (l) => (l.id === listId ? { ...l, cards: [...l.cards, card] } : l));
 
+const mapCards = (board: Board, change: (card: Card) => Card): Board =>
+  mapLists(board, (l) => ({ ...l, cards: l.cards.map(change) }));
+
 export const changeCard = (board: Board, id: string, change: Partial<Card>): Board =>
-  mapLists(board, (l) => ({ ...l, cards: l.cards.map((c) => (c.id === id ? { ...c, ...change } : c)) }));
+  mapCards(board, (c) => (c.id === id ? { ...c, ...change } : c));
+
+export const changeDescription = (board: Board, id: string, text: Description): Board =>
+  mapCards(board, (c) => (c.id === id && c.details ? { ...c, details: { ...c.details, ...text } } : c));
+
+/** Changes a card's checklist, and what the board says about it. */
+export const changeChecklist = (board: Board, id: string, change: (items: ChecklistItem[]) => ChecklistItem[]) =>
+  mapCards(board, (c) => {
+    if (c.id !== id || !c.details) return c;
+    const checklist = change(c.details.checklist);
+    const itemsDone = checklist.filter((item) => item.done).length;
+    return { ...c, details: { ...c.details, checklist }, items: checklist.length, itemsDone };
+  });
+
+export const addItem = (items: ChecklistItem[], item: ChecklistItem): ChecklistItem[] =>
+  items.some((i) => i.id === item.id) ? items : [...items, item];
+
+export function moveItem(items: ChecklistItem[], id: string, place: Place): ChecklistItem[] {
+  const item = items.find((i) => i.id === id);
+  const others = items.filter((i) => i.id !== id);
+  return item ? insert(others, item, place) : items;
+}
+
+/** Puts a label on a card, or takes it off. */
+export const setLabel = (board: Board, id: string, labelId: string, on: boolean): Board =>
+  mapCards(board, (c) => {
+    if (c.id !== id) return c;
+    const others = c.labels.filter((l) => l !== labelId);
+    return { ...c, labels: on ? [...others, labelId] : others };
+  });
+
+/** Adds a label to the board, or changes it. */
+export const putLabel = (board: Board, label: Label): Board => ({
+  ...board,
+  labels: board.labels.some((l) => l.id === label.id)
+    ? board.labels.map((l) => (l.id === label.id ? label : l))
+    : [...board.labels, label],
+});
+
+export const removeLabel = (board: Board, id: string): Board => ({
+  ...mapCards(board, (c) => ({ ...c, labels: c.labels.filter((l) => l !== id) })),
+  labels: board.labels.filter((l) => l.id !== id),
+});
 
 export const removeCard = (board: Board, id: string): Board =>
   mapLists(board, (l) => ({ ...l, cards: l.cards.filter((c) => c.id !== id) }));
@@ -113,6 +164,8 @@ export class BoardStore {
   private saved: Board | null = null;
   private waiting: Waiting[] = [];
   private running: Promise<void> | null = null;
+  /** The card whose details are read with the board: the last one opened. */
+  private opened: string | null = null;
   private loads = 0;
   private sent = 0;
   private closed = false;
@@ -137,18 +190,45 @@ export class BoardStore {
 
   private readonly request: Request = (method, path, body) => call(method, path, body, this.userId);
 
+  /** Null for a card that isn't there (any more). */
+  private async details(id: string): Promise<CardDetails | null> {
+    try {
+      return (await this.request('GET', `cards/${id}`)) as CardDetails;
+    } catch (err) {
+      if (err instanceof CallError && err.code === 'not_found') return null;
+      throw err;
+    }
+  }
+
+  openCard(id: string): void {
+    this.opened = id;
+    void this.load();
+  }
+
+  /** A description is saved by itself, not in the queue: it can meet a newer one. */
+  async saveDescription(cardId: string, text: Description): Promise<Description> {
+    const kept = (await this.request('PUT', `cards/${cardId}/description`, text)) as Description;
+    this.sent++;
+    if (this.saved) this.saved = changeDescription(this.saved, cardId, kept);
+    this.show();
+    return kept;
+  }
+
   async load(): Promise<void> {
     const mine = ++this.loads;
     const { sent } = this;
     try {
-      const fresh = (await this.request('GET', `boards/${this.id}`)) as Board;
+      const [fresh, details] = await Promise.all([
+        this.request('GET', `boards/${this.id}`) as Promise<Board>,
+        this.opened && this.details(this.opened),
+      ]);
       if (this.closed || mine !== this.loads) return;
       // This answer may be from before a change that has been saved since.
       if (sent !== this.sent) {
         await this.load();
         return;
       }
-      this.saved = fresh;
+      this.saved = this.opened && details ? changeCard(fresh, this.opened, { details }) : fresh;
       this.show(this.waiting.length ? {} : { problem: '' });
     } catch (err) {
       if (this.closed || mine !== this.loads) return;

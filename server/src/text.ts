@@ -8,3 +8,12 @@ export function oneLine(raw: string): string {
     .trim();
   return /[\p{L}\p{N}\p{P}\p{S}]/u.test(clean) ? clean : '';
 }
+
+/** Text of many lines as it is kept: every line break the same, other control characters gone. */
+export function manyLines(raw: string): string {
+  return raw
+    .toWellFormed()
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\P{Cc}\n\t]/gu, '')
+    .trimEnd();
+}

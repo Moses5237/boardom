@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SubmitEvent } from 'react';
-import type { Card, List } from '../../shared/src/api.ts';
-import { LIMITS } from '../../shared/src/limits.ts';
+import type { Label } from '../../shared/src/api.ts';
 import { useActions } from './board-actions.ts';
 import type { Actions, News } from './board-actions.ts';
-import { BoardDialog, CardDialog, ListDialog } from './board-dialogs.tsx';
+import { BoardDialog, ListDialog } from './board-dialogs.tsx';
 import { findCard, useBoard } from './board-state.ts';
+import type { Card, List } from './board-state.ts';
+import { CardDialog } from './card-dialog.tsx';
+import { CardFacts } from './card-facts.tsx';
 import { useCardDrops, useDraggableCard, useDroppableList } from './drag.ts';
 import type { Drop } from './drag.ts';
 import { Link, Page } from './form.tsx';
+import { LabelsDialog } from './labels.tsx';
 import { NewsBar } from './news.tsx';
+import { QuickAdd } from './quick-add.tsx';
 import { StatusSelect } from './status.tsx';
 import { strings } from './strings.ts';
 
@@ -33,6 +36,7 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
   const [news, setNews] = useState<News | null>(null);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  const [labels, setLabels] = useState(false);
   const focus = useFocusAfterDrawing();
   const actions = useActions(store, id, setNews, focus);
 
@@ -81,6 +85,17 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
     <Page title={board.title} wide>
       <div className="row tools">
         {!canEdit && <p>{strings.viewOnly}</p>}
+        {canEdit && (
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              setLabels(true);
+            }}
+          >
+            {strings.labels}
+          </button>
+        )}
         {board.role === 'owner' && (
           <button
             type="button"
@@ -133,7 +148,11 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
             key={list.id}
             {...{ list, index, canEdit, actions }}
             count={board.lists.length}
-            onOpen={setOpenCard}
+            labels={board.labels}
+            onOpen={(cardId) => {
+              setOpenCard(cardId);
+              store.openCard(cardId);
+            }}
           />
         ))}
         {canEdit && (
@@ -151,10 +170,18 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
       {open && (
         <CardDialog
           key={open.card.id}
-          {...{ board, actions, canEdit }}
+          {...{ board, store, problem, actions, canEdit }}
           {...open}
           onClose={() => {
             setOpenCard(null);
+          }}
+        />
+      )}
+      {labels && (
+        <LabelsDialog
+          {...{ board, actions }}
+          onClose={() => {
+            setLabels(false);
           }}
         />
       )}
@@ -173,6 +200,7 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
 
 interface ColumnProps {
   list: List;
+  labels: Label[];
   index: number;
   count: number;
   canEdit: boolean;
@@ -180,7 +208,7 @@ interface ColumnProps {
   onOpen: (cardId: string) => void;
 }
 
-function ListColumn({ list, index, count, canEdit, actions, onOpen }: ColumnProps) {
+function ListColumn({ list, labels, index, count, canEdit, actions, onOpen }: ColumnProps) {
   const [settings, setSettings] = useState(false);
   const section = useRef<HTMLElement>(null);
   const over = useDroppableList(section, list.id, canEdit);
@@ -210,7 +238,7 @@ function ListColumn({ list, index, count, canEdit, actions, onOpen }: ColumnProp
       {list.cards.length > 0 && (
         <ul>
           {list.cards.map((card) => (
-            <CardFace key={card.id} {...{ card, canEdit, actions, onOpen }} marked={over?.before === card.id} />
+            <CardFace key={card.id} {...{ card, labels, canEdit, actions, onOpen }} marked={over?.before === card.id} />
           ))}
         </ul>
       )}
@@ -236,6 +264,7 @@ function ListColumn({ list, index, count, canEdit, actions, onOpen }: ColumnProp
 
 interface FaceProps {
   card: Card;
+  labels: Label[];
   /** A dragged card would land before this one. */
   marked: boolean;
   canEdit: boolean;
@@ -243,7 +272,7 @@ interface FaceProps {
   onOpen: (cardId: string) => void;
 }
 
-function CardFace({ card, marked, canEdit, actions, onOpen }: FaceProps) {
+function CardFace({ card, labels, marked, canEdit, actions, onOpen }: FaceProps) {
   const item = useRef<HTMLLIElement>(null);
   const dragging = useDraggableCard(item, card.id, canEdit);
   return (
@@ -264,46 +293,8 @@ function CardFace({ card, marked, canEdit, actions, onOpen }: FaceProps) {
       >
         {card.title}
       </button>
+      <CardFacts {...{ card, labels }} />
       <StatusSelect {...{ card, canEdit, actions }} />
     </li>
-  );
-}
-
-interface QuickAddProps {
-  label: string;
-  button: string;
-  focusKey: string;
-  onAdd: (title: string) => Promise<boolean>;
-}
-
-/** A title and Enter. A title that is turned down comes back, unless the next one is being typed. */
-function QuickAdd({ label, button, focusKey, onAdd }: QuickAddProps) {
-  const [title, setTitle] = useState('');
-  function submit(e: SubmitEvent): void {
-    e.preventDefault();
-    const wanted = title.trim();
-    if (!wanted) return;
-    setTitle('');
-    void onAdd(wanted).then((ok) => {
-      if (!ok) setTitle((now) => now || wanted);
-    });
-  }
-  return (
-    <form className="quick-add" onSubmit={submit}>
-      <input
-        aria-label={label}
-        placeholder={label}
-        data-focus={focusKey}
-        autoComplete="off"
-        maxLength={LIMITS.title}
-        value={title}
-        onChange={(e) => {
-          setTitle(e.target.value);
-        }}
-      />
-      <button type="submit" className="quiet">
-        {button}
-      </button>
-    </form>
   );
 }

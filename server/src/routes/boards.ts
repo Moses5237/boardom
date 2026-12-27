@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type {
   Board,
   BoardList,
@@ -7,6 +7,7 @@ import type {
   CardChange,
   CardMove,
   CreateRequest,
+  Label,
   List,
   Moved,
   Place,
@@ -16,56 +17,47 @@ import type {
 import { LIMITS } from '../../../shared/src/limits.ts';
 import { access, boardOf, placeIn, roleOn } from '../boards.ts';
 import { tx } from '../db.ts';
-import { refuseFor, Refusal, signedIn } from '../http.ts';
+import { Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
-import { HOUR, overLimit } from '../limits.ts';
-import type { Limit } from '../limits.ts';
-import { oneLine } from '../text.ts';
+import {
+  byId,
+  countersOn,
+  create,
+  done,
+  full,
+  object,
+  params,
+  place,
+  readTitle,
+  rename,
+  taken,
+  title,
+  uuid,
+} from './common.ts';
+import type { ById } from './common.ts';
 
-/** Per person. Far above what anyone does by hand; it bounds what one account can store. */
-const CREATES: Limit = { scope: 'creates', max: 2000, windowMs: HOUR };
-
-/** One spelling only, so the same id can't be written two ways. */
-const uuid = { type: 'string', pattern: '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' };
-const title = { type: 'string', maxLength: LIMITS.title };
 const status = { type: 'string', enum: ['waiting', 'working', 'done'] satisfies Status[] };
-const neighbour = { type: ['string', 'null'], maxLength: 36 };
+const due = { type: ['string', 'null'], format: 'date', maxLength: 10 };
 
-const params = { type: 'object', properties: { id: uuid }, required: ['id'] };
-const object = (properties: Record<string, object>, required = Object.keys(properties)) => ({
-  type: 'object',
-  properties,
-  required,
-});
-const byId = { schema: { params } };
-const create = object({ id: uuid, title });
-const rename = { schema: { params, body: object({ title }) } };
-const place = { prev: neighbour, next: neighbour };
-
-interface ById {
-  Params: { id: string };
+interface CardRow extends Omit<Card, 'labels'> {
+  listId: string;
+  labels: string;
 }
 
-function readTitle(raw: string): string {
-  const clean = oneLine(raw);
-  if (!clean) throw new Refusal(400, 'bad_title', 'Enter a title.');
-  return clean;
-}
+const CARDS = `SELECT c.list_id AS listId, c.id, c.title, c.status, c.due,
+    (SELECT json_group_array(label_id) FROM card_labels WHERE card_id = c.id) AS labels,
+    (SELECT count(*) FROM checklist_items WHERE card_id = c.id AND done = 1) AS itemsDone,
+    (SELECT count(*) FROM checklist_items WHERE card_id = c.id) AS items
+  FROM cards c`;
 
-const full = (what: string, max: number, of: string) =>
-  new Refusal(409, 'full', `${what} can hold ${max} ${of} at most.`);
-/** The id belongs to something else. A browser that makes its ids at random never gets here. */
-const taken = () => new Refusal(409, 'id_taken', 'That could not be added. Try again.');
+/** A card without the list it was read with. */
+function alone({ id, title, status, due, labels, itemsDone, items }: Card): Card {
+  return { id, title, status, due, labels, itemsDone, items };
+}
 
 export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { db } = ctx;
-  const count = (sql: string, id: string) => (db.prepare(sql).get(id) as { n: number }).n;
-
-  /** Only for what is really made: sending again what was saved is never refused. A refusal rolls back,
-   *  its own count too, so the count stays at the limit. */
-  function limitCreates(userId: string): void {
-    refuseFor(overLimit(db, ctx.config.secret, CREATES, userId, ctx.now()), 'That was a lot in one hour.');
-  }
+  const { count, limitCreates } = countersOn(ctx);
 
   app.get('/api/boards', (req): BoardList => {
     const boards = db
@@ -103,21 +95,18 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { boardId, role } = access(ctx, req, 'board', req.params.id, 'viewer');
     const board = db.prepare('SELECT id, title FROM boards WHERE id = ?').get(boardId) as { id: string; title: string };
     const lists = db.prepare('SELECT id, title FROM lists WHERE board_id = ? ORDER BY position, id').all(boardId);
-    const cards = db
-      .prepare(
-        `SELECT c.list_id AS listId, c.id, c.title, c.status FROM cards c JOIN lists l ON l.id = c.list_id
-         WHERE l.board_id = ? ORDER BY c.position, c.id`,
-      )
-      .all(boardId) as unknown as (Card & { listId: string })[];
+    const cards = readCards('JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?', boardId);
     const inList = new Map<string, Card[]>();
     for (const { listId, ...card } of cards) {
       const found = inList.get(listId);
       if (found) found.push(card);
       else inList.set(listId, [card]);
     }
+    const labels = db.prepare('SELECT id, name, colour FROM labels WHERE board_id = ? ORDER BY created_at, id');
     return {
       ...board,
       role,
+      labels: labels.all(boardId) as unknown as Label[],
       lists: (lists as unknown as { id: string; title: string }[]).map((l) => ({
         ...l,
         cards: inList.get(l.id) ?? [],
@@ -167,10 +156,15 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
     },
   );
 
+  function readCards(which: string, id: string): (Card & { listId: string })[] {
+    const rows = db.prepare(`${CARDS} ${which} ORDER BY c.position, c.id`).all(id) as unknown as CardRow[];
+    return rows.map((row) => ({ ...row, labels: JSON.parse(row.labels) as string[] }));
+  }
+
   function readList(id: string): List {
     const list = db.prepare('SELECT id, title FROM lists WHERE id = ?').get(id) as { id: string; title: string };
-    const cards = db.prepare('SELECT id, title, status FROM cards WHERE list_id = ? ORDER BY position, id').all(id);
-    return { ...list, cards: cards as unknown as Card[] };
+    const cards = readCards('WHERE c.list_id = ?', id).map(alone);
+    return { ...list, cards };
   }
 
   app.patch<ById & { Body: RenameRequest }>('/api/lists/:id', rename, (req, reply) => {
@@ -206,7 +200,9 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
         const at = boardOf(db, 'card', id);
         if (at !== null) {
           if (at !== boardId) throw taken();
-          return db.prepare('SELECT id, title, status FROM cards WHERE id = ?').get(id) as unknown as Card;
+          const [old] = readCards('WHERE c.id = ?', id);
+          if (!old) throw taken();
+          return alone(old);
         }
         const onBoard = 'SELECT count(*) AS n FROM cards c JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?';
         if (count(onBoard, boardId) >= LIMITS.boardCards) throw full('A board', LIMITS.boardCards, 'cards');
@@ -221,7 +217,7 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
           ctx.now(),
         );
         reply.code(201);
-        return { id, title: wanted, status: 'waiting' };
+        return { id, title: wanted, status: 'waiting', due: null, labels: [], itemsDone: 0, items: 0 };
       });
     },
   );
@@ -234,15 +230,21 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.patch<ById & { Body: CardChange }>(
     '/api/cards/:id',
-    { schema: { params, body: object({ title, status }, []) } },
+    { schema: { params, body: object({ title, status, due }, []) } },
     (req, reply) => {
       access(ctx, req, 'card', req.params.id, 'editor');
       const wanted = req.body.title === undefined ? null : readTitle(req.body.title);
-      db.prepare('UPDATE cards SET title = coalesce(?, title), status = coalesce(?, status) WHERE id = ?').run(
-        wanted,
-        req.body.status ?? null,
-        req.params.id,
-      );
+      const { status: newStatus = null, due: newDue } = req.body;
+      db.prepare(
+        `UPDATE cards SET title = coalesce(:title, title), status = coalesce(:status, status),
+           due = CASE WHEN :setDue THEN :due ELSE due END WHERE id = :id`,
+      ).run({
+        title: wanted,
+        status: newStatus,
+        setDue: newDue === undefined ? 0 : 1,
+        due: newDue ?? null,
+        id: req.params.id,
+      });
       return done(reply);
     },
   );
@@ -272,5 +274,3 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
     },
   );
 }
-
-const done = (reply: FastifyReply) => reply.code(204).send();

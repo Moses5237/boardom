@@ -86,10 +86,54 @@ export interface BoardList {
   boards: BoardSummary[];
 }
 
+export const COLOURS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'grey'] as const;
+export type Colour = (typeof COLOURS)[number];
+
+export interface Label {
+  id: string;
+  name: string;
+  colour: Colour;
+}
+
+/** A card as a board shows it. */
 export interface Card {
   id: string;
   title: string;
   status: Status;
+  /** A calendar day, YYYY-MM-DD, without a time zone. */
+  due: string | null;
+  /** Ids of the board's labels. */
+  labels: string[];
+  /** How much of its checklist is done. */
+  itemsDone: number;
+  items: number;
+}
+
+export interface ChecklistItem {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+/** PUT /api/cards/:id/description takes the text with the revision it was written on, and answers with both as
+ *  they are kept. 409 `conflict` when there is a newer one. */
+export interface Description {
+  description: string;
+  revision: number;
+}
+
+/** GET /api/cards/:id: what a board leaves out. */
+export interface CardDetails extends Description {
+  checklist: ChecklistItem[];
+}
+
+/** POST /api/boards/:id/labels; PATCH /api/labels/:id takes a name and a colour. */
+export type LabelRequest = Label;
+
+/** PATCH /api/items/:id: only what changes. New items (POST /api/cards/:id/items) take a CreateRequest. */
+export interface ItemChange {
+  title?: string;
+  done?: boolean;
 }
 
 /** With its cards in order. */
@@ -101,6 +145,7 @@ export interface List {
 
 /** GET /api/boards/:id, with its lists in order. */
 export interface Board extends BoardSummary {
+  labels: Label[];
   lists: List[];
 }
 
@@ -119,6 +164,7 @@ export interface RenameRequest {
 export interface CardChange {
   title?: string;
   status?: Status;
+  due?: string | null;
 }
 
 /** Where something goes: after `prev`, or before `next`. The other one is used when the first is gone, and
@@ -128,7 +174,7 @@ export interface Place {
   next: string | null;
 }
 
-/** POST /api/cards/:id/move. POST /api/lists/:id/move takes only a Place. */
+/** POST /api/cards/:id/move. The same for lists and checklist items takes only a Place. */
 export interface CardMove extends Place {
   listId: string;
 }

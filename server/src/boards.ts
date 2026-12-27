@@ -15,6 +15,9 @@ const BOARD_OF = {
   board: 'SELECT id AS board FROM boards WHERE id = ?',
   list: 'SELECT board_id AS board FROM lists WHERE id = ?',
   card: 'SELECT l.board_id AS board FROM cards c JOIN lists l ON l.id = c.list_id WHERE c.id = ?',
+  label: 'SELECT board_id AS board FROM labels WHERE id = ?',
+  item: `SELECT l.board_id AS board FROM checklist_items i JOIN cards c ON c.id = i.card_id
+         JOIN lists l ON l.id = c.list_id WHERE i.id = ?`,
 };
 
 /** The board that something is on, or null when there is no such thing. */
@@ -58,9 +61,13 @@ const ORDERED = {
     rows: 'SELECT id, position FROM cards WHERE list_id = ? AND id <> ? ORDER BY position, id',
     set: 'UPDATE cards SET position = ? WHERE id = ?',
   },
+  items: {
+    rows: 'SELECT id, position FROM checklist_items WHERE card_id = ? AND id <> ? ORDER BY position, id',
+    set: 'UPDATE checklist_items SET position = ? WHERE id = ?',
+  },
 };
 
-/** A free position for `id` among the lists of a board or the cards of a list, and what it comes after.
+/** A free position for `id` among the lists of a board, the cards of a list or the items of a card, and what it comes after.
  *  Call inside the transaction that uses it. */
 export function placeIn(
   db: Db,

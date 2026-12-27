@@ -84,6 +84,36 @@ export const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX cards_list ON cards(list_id, position);
   `,
+  // 3: what a card says: description, due date, labels and checklist
+  `
+  ALTER TABLE cards ADD COLUMN description TEXT NOT NULL DEFAULT '';
+  ALTER TABLE cards ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE cards ADD COLUMN due TEXT CHECK (due IS NULL OR due IS date(due));
+  CREATE TABLE labels (
+    id         TEXT PRIMARY KEY,
+    board_id   TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    colour     TEXT NOT NULL CHECK (
+      colour IN ('red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'grey')
+    ),
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX labels_board ON labels(board_id);
+  CREATE TABLE card_labels (
+    card_id  TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    label_id TEXT NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+    PRIMARY KEY (card_id, label_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX card_labels_label ON card_labels(label_id);
+  CREATE TABLE checklist_items (
+    id       TEXT PRIMARY KEY,
+    card_id  TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    title    TEXT NOT NULL,
+    done     INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+    position INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX checklist_items_card ON checklist_items(card_id, position);
+  `,
 ];
 
 /** How long a write waits for another process's write before it fails. */

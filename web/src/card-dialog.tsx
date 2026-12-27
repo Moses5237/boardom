@@ -1,0 +1,180 @@
+import { useState } from 'react';
+import type { Actions } from './board-actions.ts';
+import type { Board, BoardStore, Card, List } from './board-state.ts';
+import { Chip, Due } from './card-facts.tsx';
+import { Checklist } from './checklist.tsx';
+import { DescriptionForm } from './description.tsx';
+import { DeleteButton, Dialog } from './dialog.tsx';
+import { places, Select, TitleForm } from './dialog-parts.tsx';
+import { Field, Form } from './form.tsx';
+import { LabelPicker } from './labels.tsx';
+import { StatusSelect } from './status.tsx';
+import { strings } from './strings.ts';
+
+interface CardDialogProps {
+  board: Board;
+  store: BoardStore;
+  /** Why the board, and with it the card's details, could not be read. */
+  problem: string;
+  list: List;
+  card: Card;
+  index: number;
+  canEdit: boolean;
+  actions: Actions;
+  onClose: () => void;
+}
+
+export function CardDialog(props: CardDialogProps) {
+  const { board, store, problem, list, card, index, canEdit, actions, onClose } = props;
+  const { details } = card;
+  const reading = !details && (
+    <>
+      <p role="status">{problem || strings.loading}</p>
+      {problem && (
+        <button type="button" className="quiet" onClick={() => void store.retry()}>
+          {strings.tryAgain}
+        </button>
+      )}
+    </>
+  );
+  return (
+    <Dialog title={card.title} onClose={onClose}>
+      {(close) =>
+        canEdit ? (
+          <>
+            <StatusSelect {...{ card, canEdit, actions }} />
+            {details && <DescriptionForm {...{ store, details }} cardId={card.id} />}
+            {reading}
+            <DueForm {...{ card, actions }} />
+            <LabelPicker {...{ card, actions }} labels={board.labels} />
+            {details && <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />}
+            <TitleForm
+              title={card.title}
+              close={close}
+              onSave={(title) => {
+                actions.renameCard(card, title);
+              }}
+            />
+            <MoveForm {...{ board, list, card, index, actions, close }} />
+            <h3>{strings.deleteCard}</h3>
+            <DeleteButton
+              label={strings.deleteCard}
+              question={strings.askCard(card.title)}
+              onDelete={() => {
+                close();
+                actions.deleteCard(card);
+              }}
+            />
+          </>
+        ) : (
+          <>
+            <p className="facts">
+              <StatusSelect {...{ card, canEdit, actions }} />
+              <Due card={card} />
+              {board.labels
+                .filter((l) => card.labels.includes(l.id))
+                .map((l) => (
+                  <Chip key={l.id} label={l} />
+                ))}
+            </p>
+            {reading}
+            {details?.description && (
+              <>
+                <h3>{strings.description}</h3>
+                <p className="text">{details.description}</p>
+              </>
+            )}
+            {details && details.checklist.length > 0 && (
+              <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />
+            )}
+          </>
+        )
+      }
+    </Dialog>
+  );
+}
+
+function DueForm({ card, actions }: { card: Card; actions: Actions }) {
+  return (
+    <section aria-label={strings.dueDate}>
+      <Form
+        // Starts again from the date there is now.
+        key={card.due}
+        submit={strings.saveDate}
+        onSubmit={(field) => {
+          actions.setDue(card, field('due'));
+          return Promise.resolve();
+        }}
+      >
+        <Field
+          label={strings.dueDate}
+          name="due"
+          type="date"
+          min="1900-01-01"
+          max="9999-12-31"
+          defaultValue={card.due ?? undefined}
+          data-focus="due"
+        />
+      </Form>
+      <p className="facts">{card.due ? <Due card={card} /> : strings.noDate}</p>
+      {card.due && (
+        <button
+          type="button"
+          className="quiet"
+          onClick={() => {
+            actions.setDue(card, null);
+          }}
+        >
+          {strings.removeDate}
+        </button>
+      )}
+    </section>
+  );
+}
+
+interface MoveFormProps {
+  board: Board;
+  list: List;
+  card: Card;
+  index: number;
+  actions: Actions;
+  close: () => void;
+}
+
+function MoveForm({ board, list, card, index, actions, close }: MoveFormProps) {
+  const [listId, setListId] = useState(list.id);
+  const [place, setPlace] = useState(index);
+  const others = board.lists.find((l) => l.id === listId)?.cards.filter((c) => c.id !== card.id).length ?? 0;
+  const at = Math.min(place, others);
+  return (
+    <section aria-label={strings.moveCard}>
+      <h3>{strings.moveCard}</h3>
+      <Select
+        label={strings.list}
+        value={listId}
+        options={board.lists.map((l) => [l.id, l.title])}
+        onPick={(next) => {
+          setListId(next);
+          setPlace(next === list.id ? index : 0);
+        }}
+      />
+      <Select
+        label={strings.place}
+        value={String(at)}
+        options={places(others + 1)}
+        onPick={(next) => {
+          setPlace(Number(next));
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => {
+          close();
+          actions.moveCard(card.id, listId, at);
+        }}
+      >
+        {strings.move}
+      </button>
+    </section>
+  );
+}

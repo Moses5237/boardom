@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { ApiError, Board, BoardList, Card, Moved, Role, Status } from '../../shared/src/api.ts';
+import type { ApiError, Board, BoardList, Card, CardDetails, Moved, Role, Status } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
 import { buildApp } from '../src/app.ts';
 import { readConfig } from '../src/config.ts';
@@ -16,7 +16,7 @@ interface Reply<T> {
   body: T;
 }
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** A server, and people who are already logged in. */
 function setUp(t: TestContext) {
@@ -79,7 +79,12 @@ async function filled(who: ReturnType<ReturnType<typeof setUp>['person']>) {
   const cards = [];
   for (const title of ['a', 'b', 'c']) cards.push(await who.make(`lists/${todo}/cards`, title));
   const [a = '', b = '', c = ''] = cards;
-  return { board, todo, done, a, b, c };
+  const [label, item] = [randomUUID(), await who.make(`cards/${a}/items`, 'step')];
+  assert.equal(
+    (await who.send('POST', `boards/${board}/labels`, { id: label, name: 'Urgent', colour: 'red' })).status,
+    201,
+  );
+  return { board, todo, done, a, b, c, label, item };
 }
 
 test('boards, lists and cards are made, renamed and deleted', async (t) => {
@@ -221,6 +226,36 @@ const MATRIX: { route: string; least: Role; url: (on: Awaited<ReturnType<typeof 
     },
     { route: 'PATCH /api/cards/:id', least: 'editor', url: (on) => `cards/${on.a}`, body: { status: 'done' } },
     { route: 'POST /api/cards/:id/move', least: 'editor', url: (on) => `cards/${on.a}/move`, body: NOWHERE },
+    { route: 'GET /api/cards/:id', least: 'viewer', url: (on) => `cards/${on.a}` },
+    {
+      route: 'PUT /api/cards/:id/description',
+      least: 'editor',
+      url: (on) => `cards/${on.a}/description`,
+      body: { description: 'x', revision: 0 },
+    },
+    {
+      route: 'POST /api/boards/:id/labels',
+      least: 'editor',
+      url: (on) => `boards/${on.board}/labels`,
+      body: { name: 'x', colour: 'blue' },
+    },
+    {
+      route: 'PATCH /api/labels/:id',
+      least: 'editor',
+      url: (on) => `labels/${on.label}`,
+      body: { name: 'x', colour: 'blue' },
+    },
+    { route: 'PUT /api/cards/:id/labels/:labelId', least: 'editor', url: (on) => `cards/${on.a}/labels/${on.label}` },
+    {
+      route: 'DELETE /api/cards/:id/labels/:labelId',
+      least: 'editor',
+      url: (on) => `cards/${on.a}/labels/${on.label}`,
+    },
+    { route: 'POST /api/cards/:id/items', least: 'editor', url: (on) => `cards/${on.a}/items`, body: { title: 'x' } },
+    { route: 'PATCH /api/items/:id', least: 'editor', url: (on) => `items/${on.item}`, body: { done: true } },
+    { route: 'POST /api/items/:id/move', least: 'editor', url: (on) => `items/${on.item}/move`, body: NOWHERE },
+    { route: 'DELETE /api/items/:id', least: 'editor', url: (on) => `items/${on.item}` },
+    { route: 'DELETE /api/labels/:id', least: 'editor', url: (on) => `labels/${on.label}` },
     { route: 'DELETE /api/cards/:id', least: 'editor', url: (on) => `cards/${on.a}` },
     { route: 'DELETE /api/lists/:id', least: 'editor', url: (on) => `lists/${on.todo}` },
     { route: 'DELETE /api/boards/:id', least: 'owner', url: (on) => `boards/${on.board}` },
@@ -300,7 +335,10 @@ test('boards, lists and cards stop at their limits, also by moving', async (t) =
     const insert = db.prepare(`INSERT INTO ${table} VALUES (${columns})`);
     for (let i = 0; i < n; i++) insert.run(...values(randomUUID()));
   };
-  fill('cards', "?, ?, 'x', 'waiting', 1, 0", LIMITS.cards, (id) => [id, done]);
+  fill('cards (id, list_id, title, status, position, created_at)', "?, ?, 'x', 'waiting', 1, 0", LIMITS.cards, (id) => [
+    id,
+    done,
+  ]);
   fill('lists', "?, ?, 'x', 1", LIMITS.lists - 2, (id) => [id, board]);
   const more = async (url: string) => (await ada.send('POST', url, { id: randomUUID(), title: 'x' })).body.error;
   assert.equal(await more(`lists/${done}/cards`), 'full');
@@ -317,7 +355,9 @@ test('the database itself refuses a card without a real status', (t) => {
   const { db } = setUp(t);
   db.exec("INSERT INTO boards VALUES ('b', 'B', 0); INSERT INTO lists VALUES ('l', 'b', 'L', 0)");
   const add = (status: string | null) =>
-    db.prepare("INSERT INTO cards VALUES (?, 'l', 'c', ?, 0, 0)").run(randomUUID(), status);
+    db
+      .prepare("INSERT INTO cards (id, list_id, title, status, position, created_at) VALUES (?, 'l', 'c', ?, 0, 0)")
+      .run(randomUUID(), status);
   for (const status of ['waiting', 'working', 'done'] satisfies Status[]) add(status);
   for (const status of ['', 'later', null]) assert.throws(() => add(status), /constraint/i);
 });
@@ -328,7 +368,15 @@ test('a card that comes back from a create is a whole card', async (t) => {
   const { todo } = await filled(ada);
   const id = randomUUID();
   const made = await ada.send<Card>('POST', `lists/${todo}/cards`, { id, title: 'milk' });
-  assert.deepEqual(made.body, { id, title: 'milk', status: 'waiting' });
+  assert.deepEqual(made.body, {
+    id,
+    title: 'milk',
+    status: 'waiting',
+    due: null,
+    labels: [],
+    itemsDone: 0,
+    items: 0,
+  });
   assert.deepEqual((await ada.send<Card>('POST', `lists/${todo}/cards`, { id, title: 'milk' })).body, made.body);
 });
 
@@ -339,7 +387,16 @@ test('a database from any earlier version ends up like a new one, with its data'
   for (let version = 1; version < MIGRATIONS.length; version++) {
     const db = openDb(':memory:', MIGRATIONS.slice(0, version));
     db.exec("INSERT INTO users VALUES ('u', 'a@example.org', 'A', 'h', 0)");
+    if (version >= 2) {
+      db.exec(`INSERT INTO boards VALUES ('b', 'B', 0); INSERT INTO board_members VALUES ('b', 'u', 'owner');
+        INSERT INTO lists VALUES ('l', 'b', 'L', 0);
+        INSERT INTO cards (id, list_id, title, status, position, created_at) VALUES ('c', 'l', 'C', 'done', 0, 0)`);
+    }
     migrate(db, MIGRATIONS);
+    if (version >= 2) {
+      const card = db.prepare('SELECT title, status, description, revision, due FROM cards').get();
+      assert.deepEqual({ ...card }, { title: 'C', status: 'done', description: '', revision: 0, due: null });
+    }
     assert.deepEqual(shape(db), shape(fresh), `from version ${version}`);
     assert.equal(db.prepare('SELECT count(*) AS n FROM users').get()?.['n'], 1);
     db.close();
@@ -394,11 +451,119 @@ test('a whole board stops at its number of cards', async (t) => {
   const { person, db } = setUp(t);
   const ada = person('ada');
   const { board, todo } = await filled(ada);
-  const insert = db.prepare("INSERT INTO cards VALUES (?, ?, 'x', 'waiting', 1, 0)");
+  const insert = db.prepare(
+    "INSERT INTO cards (id, list_id, title, status, position, created_at) VALUES (?, ?, 'x', 'waiting', 1, 0)",
+  );
   for (let made = 3, list = ''; made < LIMITS.boardCards; made++) {
     if (made % 400 === 3) list = await ada.make(`boards/${board}/lists`, 'more');
     insert.run(randomUUID(), list);
   }
   const { body } = await ada.send('POST', `lists/${todo}/cards`, { id: randomUUID(), title: 'x' });
   assert.equal(body.error, 'full');
+});
+
+test('a due date is a real day, and can be taken off', async (t) => {
+  const { person, db } = setUp(t);
+  const ada = person('ada');
+  const { board, a } = await filled(ada);
+  const due = async () => (await ada.board(board)).lists[0]?.cards[0]?.due;
+  assert.equal((await ada.send('PATCH', `cards/${a}`, { due: '2028-02-29' })).status, 204);
+  assert.equal(await due(), '2028-02-29');
+  for (const wrong of ['2027-02-29', '2027-13-01', '27-01-01', '', 'tomorrow', '2027-01-01T00:00:00Z', 5]) {
+    assert.equal((await ada.send('PATCH', `cards/${a}`, { due: wrong })).body.error, 'bad_request', String(wrong));
+  }
+  await ada.send('PATCH', `cards/${a}`, { title: 'A' });
+  assert.equal(await due(), '2028-02-29', 'another change leaves it');
+  await ada.send('PATCH', `cards/${a}`, { due: null });
+  assert.equal(await due(), null);
+  assert.throws(() => db.prepare("UPDATE cards SET due = '2027-02-29'").run(), /constraint/i);
+});
+
+test('a description written on an old one is refused, and nothing is lost', async (t) => {
+  const { person } = setUp(t);
+  const ada = person('ada');
+  const { a } = await filled(ada);
+  const save = (description: string, revision: number) =>
+    ada.send<ApiError & { revision: number }>('PUT', `cards/${a}/description`, { description, revision });
+  const read = async () => (await ada.send<CardDetails>('GET', `cards/${a}`)).body;
+  assert.deepEqual((await save('one\r\ntwo\u0000 \n\n', 0)).body, { description: 'one\ntwo', revision: 1 });
+  assert.equal((await read()).description, 'one\ntwo');
+  const late = await save('mine', 0);
+  assert.deepEqual([late.status, late.body.error], [409, 'conflict']);
+  assert.equal((await read()).description, 'one\ntwo');
+  assert.deepEqual(
+    (await save('one\ntwo', 0)).body,
+    { description: 'one\ntwo', revision: 1 },
+    'the same again, after a lost answer',
+  );
+  assert.deepEqual((await save('', 1)).body, { description: '', revision: 2 });
+});
+
+test('descriptions stop at their size: one, a whole board, and how many an hour', async (t) => {
+  const { person, db, clock } = setUp(t);
+  const ada = person('ada');
+  const { a, b } = await filled(ada);
+  const save = (card: string, description: string, revision = 0) =>
+    ada.send('PUT', `cards/${card}/description`, { description, revision });
+  assert.equal((await save(a, 'x'.repeat(LIMITS.description + 1))).body.error, 'bad_request');
+  // The largest there is: four bytes each.
+  assert.equal((await save(a, '😀'.repeat(LIMITS.description))).status, 200);
+  db.prepare('UPDATE cards SET description = ? WHERE id = ?').run('x'.repeat(LIMITS.boardText - 5), a);
+  assert.equal((await save(b, 'x'.repeat(6))).body.error, 'full');
+  assert.equal((await save(b, 'x'.repeat(5))).status, 200);
+  assert.equal((await save(a, 'short', 1)).status, 200);
+  db.prepare('UPDATE rate_limits SET count = 600').run();
+  assert.equal((await save(b, 'more', 1)).status, 429);
+  clock.now += HOUR;
+  assert.equal((await save(b, 'more', 1)).status, 200);
+});
+
+test('labels belong to a board, and go from its cards when deleted', async (t) => {
+  const { person } = setUp(t);
+  const [ada, eve] = [person('ada'), person('eve')];
+  const { board, a, label } = await filled(ada);
+  const own = await filled(eve);
+  const onCard = async () => (await ada.board(board)).lists[0]?.cards[0]?.labels;
+  for (let i = 0; i < 2; i++) assert.equal((await ada.send('PUT', `cards/${a}/labels/${label}`)).status, 204);
+  assert.deepEqual(await onCard(), [label]);
+  assert.equal((await eve.send('PUT', `cards/${own.a}/labels/${label}`)).body.error, 'label_gone');
+  await ada.send('PATCH', `labels/${label}`, { name: ' Soon ', colour: 'teal' });
+  assert.deepEqual((await ada.board(board)).labels, [{ id: label, name: 'Soon', colour: 'teal' }]);
+  assert.equal((await ada.send('PATCH', `labels/${label}`, { name: ' ', colour: 'teal' })).body.error, 'bad_name');
+  assert.equal((await ada.send('PATCH', `labels/${label}`, { name: 'x', colour: 'pink' })).body.error, 'bad_request');
+  await ada.send('DELETE', `cards/${a}/labels/${label}`);
+  assert.deepEqual(await onCard(), []);
+  await ada.send('PUT', `cards/${a}/labels/${label}`);
+  await ada.send('DELETE', `labels/${label}`);
+  assert.deepEqual(await onCard(), []);
+  const add = () => ada.send('POST', `boards/${board}/labels`, { id: randomUUID(), name: 'x', colour: 'blue' });
+  for (let i = 0; i < LIMITS.labels; i++) assert.equal((await add()).status, 201);
+  assert.equal((await add()).body.error, 'full');
+});
+
+test('a checklist is ticked, renamed, ordered and counted on the board', async (t) => {
+  const { person, db } = setUp(t);
+  const ada = person('ada');
+  const { board, a, b, item } = await filled(ada);
+  const second = await ada.make(`cards/${a}/items`, 'second');
+  const list = async () =>
+    (await ada.send<CardDetails>('GET', `cards/${a}`)).body.checklist.map((i) => `${i.done ? 'x' : '-'}${i.title}`);
+  await ada.send('PATCH', `items/${item}`, { done: true });
+  await ada.send('PATCH', `items/${item}`, { title: 'first' });
+  assert.deepEqual(await list(), ['xfirst', '-second']);
+  const [card] = (await ada.board(board)).lists[0]?.cards ?? [];
+  assert.deepEqual([card?.itemsDone, card?.items], [1, 2]);
+  assert.deepEqual((await ada.send<Moved>('POST', `items/${second}/move`, { prev: null, next: item })).body, {
+    after: null,
+  });
+  assert.deepEqual(await list(), ['-second', 'xfirst']);
+  assert.equal((await ada.send('POST', `cards/${a}/items`, { id: item, title: 'again' })).status, 200);
+  assert.equal((await ada.send('POST', `cards/${b}/items`, { id: item, title: 'again' })).body.error, 'id_taken');
+  await ada.send('DELETE', `items/${second}`);
+  assert.deepEqual(await list(), ['xfirst']);
+  const insert = db.prepare("INSERT INTO checklist_items VALUES (?, ?, 'x', 0, 1)");
+  for (let i = 1; i < LIMITS.items; i++) insert.run(randomUUID(), a);
+  assert.equal((await ada.send('POST', `cards/${a}/items`, { id: randomUUID(), title: 'x' })).body.error, 'full');
+  await ada.send('DELETE', `cards/${a}`);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM checklist_items WHERE card_id = ?').get(a)?.['n'], 0);
 });

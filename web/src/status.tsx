@@ -1,5 +1,6 @@
-import type { Card, Status } from '../../shared/src/api.ts';
+import type { Status } from '../../shared/src/api.ts';
 import type { Actions } from './board-actions.ts';
+import type { Card } from './board-state.ts';
 import { strings } from './strings.ts';
 
 const STATUSES: { value: Status; icon: string }[] = [

@@ -10,4 +10,10 @@ export const LIMITS = {
   cards: 500,
   /** On a whole board, which is read and sent in one piece. */
   boardCards: 2000,
+  description: 20_000,
+  /** All descriptions of a board together. */
+  boardText: 1_000_000,
+  labels: 30,
+  labelName: 50,
+  items: 100,
 } as const;

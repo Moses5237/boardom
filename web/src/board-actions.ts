@@ -1,20 +1,26 @@
 import { useState } from 'react';
-import type { Card, Place, Status } from '../../shared/src/api.ts';
+import type { ChecklistItem, ItemChange, Label, Place, Status } from '../../shared/src/api.ts';
 import { CallError } from './api.ts';
 import {
   addCard,
+  addItem,
   addList,
   changeCard,
+  changeChecklist,
   findCard,
   forgetBoard,
   moveCard,
+  moveItem,
   moveList,
   placeAt,
+  putLabel,
   removeCard,
+  removeLabel,
   removeList,
   renameList,
+  setLabel,
 } from './board-state.ts';
-import type { BoardStore } from './board-state.ts';
+import type { BoardStore, Card } from './board-state.ts';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';
 
@@ -60,7 +66,16 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
 
   return {
     addCard: (listId: string, title: string) => {
-      const card: Card = { id: crypto.randomUUID(), title, status: 'waiting' };
+      const card: Card = {
+        id: crypto.randomUUID(),
+        title,
+        status: 'waiting',
+        due: null,
+        labels: [],
+        itemsDone: 0,
+        items: 0,
+        details: { description: '', revision: 0, checklist: [] },
+      };
       return store.change({
         label: strings.addingOf(title),
         apply: (b) => addCard(b, listId, card),
@@ -77,6 +92,81 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
     renameCard: (card: Card, title: string) => {
       void sendCard(card, strings.renamingTo(title), { title });
     },
+    setDue: (card: Card, due: string | null) => {
+      // The date's form starts again, and the button that was pressed goes.
+      focus('due');
+      void sendCard(card, strings.dueOf(card.title), { due });
+    },
+    setLabel: (card: Card, label: Label, on: boolean) => {
+      void store.change({
+        label: strings.labelOn(label.name, card.title),
+        apply: (b) => setLabel(b, card.id, label.id, on),
+        send: (request) => {
+          const path = `cards/${card.id}/labels/${label.id}`;
+          return on ? request('PUT', path) : evenIfGone(request('DELETE', path));
+        },
+      });
+    },
+
+    addItem: (cardId: string, title: string) => {
+      const item: ChecklistItem = { id: crypto.randomUUID(), title, done: false };
+      return store.change({
+        label: strings.addingOf(title),
+        apply: (b) => changeChecklist(b, cardId, (items) => addItem(items, item)),
+        send: (request) => request('POST', `cards/${cardId}/items`, { id: item.id, title }),
+      });
+    },
+    changeItem: (cardId: string, item: ChecklistItem, what: ItemChange) => {
+      void store.change({
+        label: strings.changingOf(item.title),
+        apply: (b) =>
+          changeChecklist(b, cardId, (items) => items.map((i) => (i.id === item.id ? { ...i, ...what } : i))),
+        send: (request) => request('PATCH', `items/${item.id}`, what),
+      });
+    },
+    moveItem: (cardId: string, item: ChecklistItem, items: ChecklistItem[], index: number) => {
+      const place = placeAt(items, item.id, index);
+      focus(`item:${item.id}`);
+      void store.change({
+        label: strings.movingOf(item.title),
+        apply: (b) => changeChecklist(b, cardId, (now) => moveItem(now, item.id, place)),
+        send: (request) => request('POST', `items/${item.id}/move`, place),
+      });
+    },
+    deleteItem: (cardId: string, item: ChecklistItem, items: ChecklistItem[]) => {
+      const at = items.findIndex((i) => i.id === item.id);
+      const near = items[at + 1] ?? items[at - 1];
+      focus(near ? `item:${near.id}` : 'add:item');
+      void store.change({
+        label: strings.deletingOf(item.title),
+        apply: (b) => changeChecklist(b, cardId, (now) => now.filter((i) => i.id !== item.id)),
+        send: (request) => evenIfGone(request('DELETE', `items/${item.id}`)),
+      });
+    },
+
+    addLabel: (label: Label) =>
+      store.change({
+        label: strings.addingOf(label.name),
+        apply: (b) => putLabel(b, label),
+        send: (request) => request('POST', `boards/${boardId}/labels`, label),
+      }),
+    changeLabel: ({ id, name, colour }: Label) => {
+      void store.change({
+        label: strings.changingOf(name),
+        // Not when it is gone: this would bring it back.
+        apply: (b) => (b.labels.some((l) => l.id === id) ? putLabel(b, { id, name, colour }) : b),
+        send: (request) => request('PATCH', `labels/${id}`, { name, colour }),
+      });
+    },
+    deleteLabel: ({ id, name }: Label) => {
+      focus('add:label');
+      void store.change({
+        label: strings.deletingOf(name),
+        apply: (b) => removeLabel(b, id),
+        send: (request) => evenIfGone(request('DELETE', `labels/${id}`)),
+      });
+    },
+
     moveCard: (cardId: string, listId: string, index: number) => {
       const { board } = store.state;
       const from = board && findCard(board, cardId);
