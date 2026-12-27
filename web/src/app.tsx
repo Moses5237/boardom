@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type { User } from '../../shared/src/api.ts';
 import { Account } from './account.tsx';
+import { BoardPage } from './board.tsx';
+import { Boards } from './boards.tsx';
 import { CallError, currentSession, openSession, watchSession } from './api.ts';
 import { Link, Page } from './form.tsx';
 import { go, usePath } from './navigation.ts';
@@ -56,7 +59,27 @@ export function App() {
     );
   }
   if (!session) return SignedOutPage ? <SignedOutPage /> : null;
-  if (target === '/') return <Account user={session.user} />;
+  return (
+    <>
+      <header>
+        <Link to="/">{strings.appName}</Link>
+        <Link to="/account">{strings.account}</Link>
+      </header>
+      {/* A new key: nothing of one person is left when another logs in. */}
+      <SignedInPage key={session.user.id} path={target} user={session.user} />
+    </>
+  );
+}
+
+function SignedInPage({ path, user }: { path: string; user: User }) {
+  if (path === '/') return <Boards />;
+  if (path === '/account') return <Account user={user} />;
+  const boardId = /^\/b\/([\w-]{36})$/.exec(path)?.[1];
+  // A new key: nothing of one board is left when another opens.
+  return boardId ? <BoardPage key={boardId} id={boardId} /> : <NoPage />;
+}
+
+function NoPage() {
   return (
     <Page title={strings.noPage}>
       <Link to="/">{strings.home}</Link>

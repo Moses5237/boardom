@@ -16,6 +16,7 @@ import type { Mailer } from './mail.ts';
 import type { Mail } from './mails.ts';
 import { Busy, hashPassword } from './passwords.ts';
 import { authRoutes } from './routes/auth.ts';
+import { boardRoutes } from './routes/boards.ts';
 
 const BODY_LIMIT = 64 * 1024;
 /** Below this SQLite's next checkpoint or backup may fail, so health says so while writes still work. */
@@ -40,6 +41,8 @@ export interface AppOptions {
   logStream?: { write(line: string): void };
   freeBytes?: (dir: string) => Promise<number>;
   now?: () => number;
+  /** Told of each route as it is added. */
+  onRoute?: (method: string, url: string) => void;
   /** Replaces the one the settings describe. */
   mailer?: Mailer;
   /** Replaces the real, slow one. */
@@ -170,6 +173,10 @@ export function buildApp(options: AppOptions): FastifyInstance {
       .end(body);
   });
 
+  app.addHook('onRoute', ({ method, url }) => {
+    for (const m of [method].flat()) options.onRoute?.(m, url);
+  });
+
   app.addHook('onRequest', async (req, reply) => {
     reply.headers(headers);
     // Stricter than HTTP, which lets old versions leave it out: every real client sends it.
@@ -225,6 +232,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     await Promise.race([Promise.all(sending), sleep(MAIL_GRACE_MS, undefined, { ref: false })]);
   });
   authRoutes(app, ctx);
+  boardRoutes(app, ctx);
 
   const hasWeb = hasWebBuild(config);
   if (!hasWeb) app.log.warn('no web build: only the API is served');

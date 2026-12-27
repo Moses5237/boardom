@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '../../shared/src/api.ts';
-import { CallError, logOut, postSignedIn } from './api.ts';
+import { call, CallError, logOut } from './api.ts';
 import { Form, Page, PasswordField } from './form.tsx';
 import { strings } from './strings.ts';
 
@@ -41,7 +41,7 @@ export function Account({ user }: { user: User }) {
         submit={strings.savePassword}
         onSubmit={async (field) => {
           setSaved(false);
-          await postSignedIn('account/password', { current: field('current'), password: field('password') });
+          await call('POST', 'account/password', { current: field('current'), password: field('password') });
           setSaved(true);
         }}
       >

@@ -4,4 +4,8 @@ export const LIMITS = {
   name: 80,
   passwordMin: 12,
   passwordMax: 128,
+  title: 200,
+  boards: 100,
+  lists: 100,
+  cards: 500,
 } as const;

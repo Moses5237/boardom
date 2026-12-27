@@ -154,14 +154,14 @@ export function Link({ to, children }: { to: string; children: ReactNode }) {
 }
 
 /** A page's heading. It names the tab, and takes the focus so a screen reader says where it is. */
-export function Page({ title, children }: { title: string; children?: ReactNode }) {
+export function Page({ title, wide = false, children }: { title: string; wide?: boolean; children?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = title === strings.appName ? title : `${title} · ${strings.appName}`;
     heading.current?.focus();
   }, [title]);
   return (
-    <main>
+    <main className={wide ? 'wide' : 'panel'}>
       <h1 ref={heading} tabIndex={-1}>
         {title}
       </h1>

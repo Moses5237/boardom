@@ -69,3 +69,71 @@ export interface PasswordRequest {
   current: string;
   password: string;
 }
+
+// Boards. Whatever a person makes carries an id its browser chose, so sending it again makes nothing twice.
+
+export type Role = 'owner' | 'editor' | 'viewer';
+export type Status = 'waiting' | 'working' | 'done';
+
+export interface BoardSummary {
+  id: string;
+  title: string;
+  role: Role;
+}
+
+/** GET /api/boards */
+export interface BoardList {
+  boards: BoardSummary[];
+}
+
+export interface Card {
+  id: string;
+  title: string;
+  status: Status;
+}
+
+/** With its cards in order. */
+export interface List {
+  id: string;
+  title: string;
+  cards: Card[];
+}
+
+/** GET /api/boards/:id, with its lists in order. */
+export interface Board extends BoardSummary {
+  lists: List[];
+}
+
+/** POST /api/boards, /api/boards/:id/lists (added last) and /api/lists/:id/cards (added last). */
+export interface CreateRequest {
+  id: string;
+  title: string;
+}
+
+/** PATCH /api/boards/:id and /api/lists/:id */
+export interface RenameRequest {
+  title: string;
+}
+
+/** PATCH /api/cards/:id: only what changes. */
+export interface CardChange {
+  title?: string;
+  status?: Status;
+}
+
+/** Where something goes: after `prev`, or before `next`. The other one is used when the first is gone, and
+ *  with neither it goes last. */
+export interface Place {
+  prev: string | null;
+  next: string | null;
+}
+
+/** POST /api/cards/:id/move. POST /api/lists/:id/move takes only a Place. */
+export interface CardMove extends Place {
+  listId: string;
+}
+
+/** The answer to both: what it now comes after, or null when it is first. */
+export interface Moved {
+  after: string | null;
+}

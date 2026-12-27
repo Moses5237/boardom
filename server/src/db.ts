@@ -53,6 +53,37 @@ export const MIGRATIONS: readonly string[] = [
     last_at       INTEGER NOT NULL
   ) STRICT;
   `,
+  // 2: boards, lists and cards
+  `
+  CREATE TABLE boards (
+    id         TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE board_members (
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role     TEXT NOT NULL CHECK (role IN ('owner', 'editor', 'viewer')),
+    PRIMARY KEY (board_id, user_id)
+  ) STRICT;
+  CREATE INDEX board_members_user ON board_members(user_id);
+  CREATE TABLE lists (
+    id       TEXT PRIMARY KEY,
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    title    TEXT NOT NULL,
+    position INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX lists_board ON lists(board_id, position);
+  CREATE TABLE cards (
+    id         TEXT PRIMARY KEY,
+    list_id    TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'working', 'done')),
+    position   INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX cards_list ON cards(list_id, position);
+  `,
 ];
 
 /** How long a write waits for another process's write before it fails. */

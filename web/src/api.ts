@@ -18,14 +18,16 @@ function csrf(): string {
   return pair?.slice(CSRF_COOKIE.length + 1) ?? '';
 }
 
-async function send<T>(method: 'GET' | 'POST', path: string, body?: object, accessToken?: string): Promise<T> {
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+async function send<T>(method: Method, path: string, body?: object, accessToken?: string): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api/${path}`, {
       method,
       headers: {
         ...(body && { 'content-type': 'application/json' }),
-        ...(method === 'POST' && { 'x-csrf-token': csrf() }),
+        ...(method !== 'GET' && { 'x-csrf-token': csrf() }),
         ...(accessToken && { authorization: `Bearer ${accessToken}` }),
       },
       ...(body && { body: JSON.stringify(body) }),
@@ -55,10 +57,24 @@ export function watchSession(changed: () => void): () => void {
   return () => watchers.delete(changed);
 }
 
+const userId = () => session?.user.id ?? null;
+
 export function setSession(next: Session | null): void {
+  const before = userId();
   session = next;
   for (const changed of watchers) changed();
+  if (userId() !== before) tabs.postMessage(userId());
 }
+
+/** Tells the other tabs who is logged in now, by id, so none keeps showing someone who has left. */
+const tabs = new BroadcastChannel('boardom-session');
+tabs.onmessage = ({ data }: MessageEvent<string | null>) => {
+  if (data === userId()) return;
+  // The shared cookie says who it is. When that can't be asked, show nobody.
+  renew(session?.accessToken).catch(() => {
+    setSession(null);
+  });
+};
 
 /** Renewed this long before it runs out, so a request on its way doesn't arrive too late. */
 const EARLY_MS = 60_000;
@@ -90,17 +106,20 @@ async function renew(refused?: string): Promise<Session | null> {
 export const openSession = () => renew();
 
 /** A request as the signed-in person. */
-export async function postSignedIn<T>(path: string, body?: object): Promise<T> {
-  const first = await renew();
+export async function call<T = undefined>(method: Method, path: string, body?: object): Promise<T> {
+  const asked = userId();
+  /** Someone else may have logged in on another tab: what one person did is never sent as another. */
+  const same = (now: Session | null) => (now && (asked === null || now.user.id === asked) ? now : null);
+  const first = same(await renew());
   if (!first) throw new CallError('signed_out', strings.unexpected);
   try {
-    return await send<T>('POST', path, body, first.accessToken);
+    return await send<T>(method, path, body, first.accessToken);
   } catch (err) {
     if (!(err instanceof CallError) || err.code !== 'signed_out') throw err;
     // Refused before it did anything, so it is safe to send again. Only a refused refresh logs out.
-    const second = await renew(first.accessToken);
+    const second = same(await renew(first.accessToken));
     if (!second) throw err;
-    return send<T>('POST', path, body, second.accessToken);
+    return send<T>(method, path, body, second.accessToken);
   }
 }
 
@@ -115,7 +134,7 @@ export async function postOnce<T>(path: string, body: object): Promise<T> {
 }
 
 export async function logOut(everywhere: boolean): Promise<void> {
-  if (everywhere) await postSignedIn('auth/logout-all');
+  if (everywhere) await call('POST', 'auth/logout-all');
   else await post('auth/logout');
   setSession(null);
 }
