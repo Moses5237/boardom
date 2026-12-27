@@ -50,9 +50,9 @@ export function save(dataDir: string, now: Date): string {
   return path;
 }
 
-/** Folds the write-ahead log into the live file. Refused while the server runs; a file too damaged to
- *  open is left as it is, since replacing it is what a restore is for. */
-function settle(live: string): void {
+/** Throws when the server has the live file open. Opening it plays its log in, so copies are made first;
+ *  a file too damaged to open is no obstacle, since replacing it is what a restore is for. */
+function refuseIfInUse(live: string): void {
   try {
     const db = new DatabaseSync(live, { timeout: 2000 });
     try {
@@ -61,8 +61,9 @@ function settle(live: string): void {
       db.close();
     }
   } catch (err) {
-    if ((err as { errcode?: number }).errcode === SQLITE_BUSY) throw err;
-    console.error('the database being replaced is damaged; it is kept as it is');
+    // The low byte: SQLite adds detail above it.
+    if (((err as { errcode?: number }).errcode ?? 0) % 256 === SQLITE_BUSY) throw err;
+    console.error('the database being replaced is damaged');
   }
 }
 
@@ -78,20 +79,28 @@ function endAccess(path: string, now: Date): void {
   }
 }
 
-/** The database being replaced is kept beside it. Returns its path, or null when there was none. */
+const PARTS = ['', '-wal', '-shm', '-journal'];
+
+/** The database being replaced is kept beside it, exactly as it was, with its logs. Returns its path, or
+ *  null when there was none. */
 export function restore(dataDir: string, from: string, now: Date): string | null {
   check(from);
   const live = join(dataDir, 'boardom.db');
   const next = `${live}.next`;
   const kept = `${live}.before-restore-${stamp(now)}`;
+  const parts = PARTS.filter((part) => existsSync(live + part));
   try {
     copyFileSync(from, next);
     endAccess(next, now);
-    if (existsSync(live)) settle(live);
-    const parts = ['', '-wal', '-shm'].filter((part) => existsSync(live + part));
     for (const part of parts) copyFileSync(live + part, kept + part);
+    try {
+      if (existsSync(live)) refuseIfInUse(live);
+    } catch (err) {
+      for (const part of parts) rmSync(kept + part, { force: true });
+      throw err;
+    }
     // A log left beside the restored file would be played into it.
-    for (const part of parts) if (part) rmSync(live + part);
+    for (const part of PARTS) if (part) rmSync(live + part, { force: true });
     renameSync(next, live);
     return parts.length ? kept : null;
   } finally {

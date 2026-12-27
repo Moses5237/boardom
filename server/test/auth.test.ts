@@ -467,8 +467,8 @@ test("a stranger's wrong passwords do not lock out a browser that has logged in 
   await owner.post('auth/logout');
   for (let i = 0; i < 5; i++) assert.equal((await owner.post('auth/login', { ...ADA, password: 'wrong' })).status, 401);
   assert.equal((await owner.post('auth/login', ADA)).status, 429, 'its own tries are still counted');
-  const [id] = (owner.jar.get('__Host-boardom_known') ?? '').split('.');
-  stranger.jar.set('__Host-boardom_known', `${id}.${'A'.repeat(43)}`);
+  const [expiry] = (owner.jar.get('__Host-boardom_known') ?? '').split('.');
+  stranger.jar.set('__Host-boardom_known', `${expiry}.${'A'.repeat(43)}`);
   assert.equal((await stranger.post('auth/login', ADA)).status, 429, 'a made-up cookie is no use');
 });
 
@@ -549,4 +549,48 @@ test('what a person got wrong is named', async (t) => {
   assert.equal(await refusal({ email: 'ada@gmail' }), 'bad_email');
   assert.equal(await refusal({ name: '   ' }), 'bad_name');
   assert.equal(await refusal({ password: 'long '.repeat(26) }), 'weak_password');
+});
+
+test('a stolen session cannot collect allowances of wrong passwords', async (t) => {
+  const { browser } = setUp(t);
+  const thief = browser();
+  await thief.signUp();
+  const cookies = new Set([thief.jar.get('__Host-boardom_known') ?? '']);
+  for (let i = 0; i < 5; i++) {
+    thief.jar.delete('__Host-boardom_known');
+    await thief.post('auth/refresh');
+    cookies.add(thief.jar.get('__Host-boardom_known') ?? '');
+  }
+  let wrongTries = 0;
+  for (const cookie of cookies) {
+    if (!cookie) continue;
+    for (let i = 0; i < 10; i++) {
+      const guesser = browser('203.0.113.5');
+      guesser.jar.set('__Host-boardom_known', cookie);
+      if ((await guesser.post('auth/login', { ...ADA, password: 'wrong' })).status === 401) wrongTries++;
+    }
+  }
+  assert.equal(wrongTries, 5);
+});
+
+test('a browser is remembered for a year from its last log in, not longer', async (t) => {
+  const { browser, clock } = setUp(t);
+  const owner = browser();
+  await owner.signUp();
+  clock.now += 365 * DAY;
+  for (let i = 0; i < 5; i++) await browser('203.0.113.5').post('auth/login', { ...ADA, password: 'wrong' });
+  assert.equal((await owner.post('auth/login', ADA)).status, 429);
+});
+
+test('a reset also clears the wait of the browser that did it', async (t) => {
+  const { browser, lastCode } = setUp(t);
+  const b = browser();
+  await b.signUp();
+  await b.post('auth/logout');
+  for (let i = 0; i < 6; i++) await b.post('auth/login', { ...ADA, password: 'wrong' });
+  const { body } = await b.post<CodeSent>('auth/reset/request', { email: ADA.email });
+  const password = 'a brand new password';
+  assert.equal((await b.post('auth/reset/confirm', { id: body.id, code: lastCode(), password })).status, 200);
+  await b.post('auth/logout');
+  assert.equal((await b.post('auth/login', { ...ADA, password })).status, 200);
 });

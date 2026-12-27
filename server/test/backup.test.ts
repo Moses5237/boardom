@@ -143,3 +143,39 @@ test('what an interrupted backup left is cleared by the next', (t) => {
   save(dir, at(2));
   assert.equal(existsSync(left), false);
 });
+
+test('a damaged database and the log beside it are both kept exactly as they were', (t) => {
+  const dir = dataDir(t);
+  const live = join(dir, 'boardom.db');
+  let db = openDb(live);
+  addUser(db, 'old');
+  const file = save(dir, at(1));
+  addUser(db, 'new');
+  copyFileSync(`${live}-wal`, join(dir, 'wal'));
+  db.close();
+  copyFileSync(join(dir, 'wal'), `${live}-wal`);
+  writeFileSync(live, '');
+  const kept = restore(dir, file, at(2));
+  assert.ok(kept);
+  assert.equal(readFileSync(kept).length, 0);
+  assert.deepEqual(readFileSync(`${kept}-wal`), readFileSync(join(dir, 'wal')));
+  db = openDb(live);
+  assert.deepEqual(users(db), ['old']);
+  db.close();
+});
+
+test('a rollback journal left behind is set aside too, and a refused restore leaves no copies', (t) => {
+  const dir = dataDir(t);
+  const live = join(dir, 'boardom.db');
+  const db = openDb(live);
+  const file = save(dir, at(1));
+  const before = readdirSync(dir).sort();
+  assert.throws(() => restore(dir, file, at(2)), /locked/);
+  assert.deepEqual(readdirSync(dir).sort(), before);
+  db.close();
+  rmSync(live);
+  writeFileSync(`${live}-journal`, 'left behind');
+  const kept = restore(dir, file, at(3));
+  assert.equal(existsSync(`${live}-journal`), false);
+  assert.equal(readFileSync(`${String(kept)}-journal`, 'utf8'), 'left behind');
+});

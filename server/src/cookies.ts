@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { DAY } from './limits.ts';
 import { REFRESH_TTL_MS } from './sessions.ts';
 
 // The refresh token is in a cookie script can't read. "__Host-" keeps other sites under the same
@@ -22,29 +23,28 @@ function cookie(req: FastifyRequest, name: string): string | undefined {
   return values.length === 1 ? values[0] : undefined;
 }
 
-// A browser that has logged in to an account gets an allowance of wrong passwords of its own, so a
-// stranger's wrong tries can't lock its owner out. The value is "<random id>.<signature over id and email>".
+// Browsers that have logged in to an account share a count of wrong passwords apart from everyone
+// else's, so a stranger's wrong tries can't lock its owner out. One count for all of them: collecting
+// these cookies with a stolen session gains nothing. The value is "<expiry>.<signature over it and the email>".
 
 const KNOWN_COOKIE = '__Host-boardom_known';
-const KNOWN_SECONDS = 365 * 24 * 3600;
+const KNOWN_MS = 365 * DAY;
 
-const signKnown = (secret: Buffer, id: string, email: string) =>
-  createHmac('sha256', secret).update(`known|${id}|${email}`).digest('base64url');
+const signKnown = (secret: Buffer, expiry: string, email: string) =>
+  createHmac('sha256', secret).update(`known|${expiry}|${email}`).digest('base64url');
 
-/** The id of a browser that has logged in to this account before, or null. */
-export function knownBrowser(req: FastifyRequest, secret: Buffer, email: string): string | null {
-  const [id, signature] = cookie(req, KNOWN_COOKIE)?.split('.') ?? [];
-  if (!id || !signature) return null;
-  return same(signature, signKnown(secret, id, email)) ? id : null;
+/** Whether this browser has logged in to this account within the last year. */
+export function isKnownBrowser(req: FastifyRequest, secret: Buffer, email: string, now: number): boolean {
+  const [expiry, signature] = cookie(req, KNOWN_COOKIE)?.split('.') ?? [];
+  if (!expiry || !signature) return false;
+  return same(signature, signKnown(secret, expiry, email)) && Number(expiry) > now;
 }
 
-export function rememberBrowser(req: FastifyRequest, reply: FastifyReply, secret: Buffer, email: string): void {
-  const id = knownBrowser(req, secret, email) ?? randomBytes(16).toString('base64url');
-  const value = `${id}.${signKnown(secret, id, email)}`;
-  reply.header(
-    'set-cookie',
-    `${KNOWN_COOKIE}=${value}; Path=/; Secure; SameSite=Strict; Max-Age=${KNOWN_SECONDS}; HttpOnly`,
-  );
+/** After a log in, never after a refresh. */
+export function rememberBrowser(reply: FastifyReply, secret: Buffer, email: string, now: number): void {
+  const expiry = String(now + KNOWN_MS);
+  const attributes = `Path=/; Secure; SameSite=Strict; Max-Age=${KNOWN_MS / 1000}; HttpOnly`;
+  reply.header('set-cookie', `${KNOWN_COOKIE}=${expiry}.${signKnown(secret, expiry, email)}; ${attributes}`);
 }
 
 function same(a: string, b: string): boolean {

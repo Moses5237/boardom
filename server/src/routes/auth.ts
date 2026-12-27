@@ -13,7 +13,7 @@ import type {
 } from '../../../shared/src/api.ts';
 import { LIMITS } from '../../../shared/src/limits.ts';
 import { dropCodes, liveRequest, makeCode, useCode } from '../codes.ts';
-import { clearCookies, knownBrowser, refreshCookie, rememberBrowser, setCookies } from '../cookies.ts';
+import { clearCookies, isKnownBrowser, refreshCookie, rememberBrowser, setCookies } from '../cookies.ts';
 import { tx } from '../db.ts';
 import type { Purpose } from '../codes.ts';
 import { refuseFor, Refusal, signedIn } from '../http.ts';
@@ -45,6 +45,9 @@ const code = { type: 'string', minLength: 1, maxLength: 20 };
 const body = (properties: Record<string, object>) => ({
   schema: { body: { type: 'object', properties, required: Object.keys(properties) } },
 });
+
+/** The count of wrong passwords shared by browsers that have logged in to an address before. */
+const knownKey = (address: string) => `known|${address}`;
 
 const badCode = () => new Refusal(400, 'bad_code', 'That code is wrong or has expired.');
 
@@ -84,9 +87,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     if (problem) throw new Refusal(400, 'weak_password', problem);
   }
 
-  function signIn(req: FastifyRequest, reply: FastifyReply, issued: Issued): Session {
+  function signIn(reply: FastifyReply, issued: Issued): Session {
     setCookies(reply, issued.refreshToken);
-    rememberBrowser(req, reply, secret, issued.session.user.email);
+    rememberBrowser(reply, secret, issued.session.user.email, ctx.now());
     return issued.session;
   }
 
@@ -129,7 +132,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       return startSession(db, secret, user, now);
     });
     if (!issued) throw badCode();
-    return signIn(req, reply, issued);
+    return signIn(reply, issued);
   });
 
   app.post<{ Body: LoginRequest }>(
@@ -140,8 +143,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       limitNetwork(req);
       const row = userByEmail(address);
       const stored = row?.password_hash ?? (await nobody);
-      const known = knownBrowser(req, secret, address);
-      const who = known ? `browser|${known}` : address;
+      const who = isKnownBrowser(req, secret, address, ctx.now()) ? knownKey(address) : address;
       // No await from here to the check, so a burst can't slip past the count.
       refuseIfBusy();
       refuseFor(loginWait(db, secret, who, ctx.now()));
@@ -164,14 +166,17 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         return startSession(db, secret, { id: row.id, email: row.email, name: row.name }, ctx.now());
       });
       if (!issued) throw new Refusal(401, 'bad_login', 'The email or password is wrong.');
-      return signIn(req, reply, issued);
+      return signIn(reply, issued);
     },
   );
 
   app.post('/api/auth/refresh', async (req, reply): Promise<Session> => {
     const token = refreshCookie(req);
     const result = token ? refresh(db, secret, token, ctx.now()) : null;
-    if (result?.ok) return signIn(req, reply, result.issued);
+    if (result?.ok) {
+      setCookies(reply, result.issued.refreshToken);
+      return result.issued.session;
+    }
     if (result?.reused) req.log.warn('a used refresh token came back: its session is ended');
     clearCookies(reply);
     throw new Refusal(401, 'signed_out', 'Log in again.');
@@ -223,11 +228,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, user.id);
         endSessions(db, user.id, now);
         clearLoginWait(db, secret, user.email);
+        clearLoginWait(db, secret, knownKey(user.email));
         return startSession(db, secret, { id: user.id, email: user.email, name: user.name }, now);
       });
       if (!issued) throw badCode();
       ctx.mail(issued.session.user.email, passwordChanged(config.origin));
-      return signIn(req, reply, issued);
+      return signIn(reply, issued);
     },
   );
 
@@ -247,6 +253,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         throw new Refusal(400, 'wrong_password', 'The current password is wrong.');
       }
       clearLoginWait(db, secret, who);
+      refuseIfBusy();
       refuseFor(overLimit(db, secret, CHANGES_PER_DAY, user.id, ctx.now()));
       const passwordHash = await ctx.hash(req.body.password);
       const changed = tx(db, () => {

@@ -10,6 +10,8 @@ path=$(docker compose exec -T app node --disable-warning=ExperimentalWarning ser
 name=$(basename "$path")
 docker compose cp "app:$path" "$dir/$name.part"
 [ -s "$dir/$name.part" ]
+# The copy comes with the mode it had in the container.
+chmod 600 "$dir/$name.part"
 mv "$dir/$name.part" "$dir/$name"
 # The newest 30 stay.
 ls -1 "$dir" | grep '^boardom-.*\.db$' | sort | head -n -30 | while read -r old; do rm -- "$dir/$old"; done
