@@ -27,6 +27,17 @@ test('a bad setting stops the real server, naming the variable', () => {
   assert.match(r.stderr, /BOARDOM_PORT must be a port number/);
 });
 
+test('a start refused for a missing web build leaves the database alone', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'boardom-proc-'));
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const env = { ...process.env, BOARDOM_DATA_DIR: dir, BOARDOM_WEB_DIST: join(dir, 'none') };
+  const r = spawnSync(process.execPath, ARGS, { env, encoding: 'utf8', timeout: 10_000 });
+  assert.match(r.stderr, /BOARDOM_WEB_DIST has no index\.html/);
+  assert.equal(existsSync(join(dir, 'boardom.db')), false);
+});
+
 // Windows has no SIGTERM to catch: kill() there ends the process at once.
 test('SIGTERM closes the database and exits 0', { skip: process.platform === 'win32' }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'boardom-proc-'));
@@ -39,7 +50,13 @@ test('SIGTERM closes the database and exits 0', { skip: process.platform === 'wi
     child.kill('SIGKILL');
     rmSync(dir, { recursive: true, force: true });
   });
-  await once(child.stdout, 'data');
+  // Not just the first output: a line can come before the server listens.
+  let log = '';
+  for await (const chunk of child.stdout.iterator({ destroyOnReturn: false })) {
+    log += String(chunk);
+    if (log.includes('Server listening')) break;
+  }
+  child.stdout.resume();
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/health`)).status, 200);
   child.kill('SIGTERM');
   assert.deepEqual(await once(child, 'exit'), [0, null]);

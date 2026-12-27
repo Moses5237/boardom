@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
@@ -50,6 +51,16 @@ function securityHeaders(config: Config): Record<string, string> {
 }
 
 const BAD_REQUEST: ApiError = { error: 'bad_request', message: 'The request is not valid.' };
+const TOO_LARGE: ApiError = { error: 'too_large', message: 'That is too large to send.' };
+
+/** What Node's own reading errors are answered with; anything else is a bad request. */
+const CLIENT_ERRORS: Partial<Record<string, [status: string, answer: ApiError]>> = {
+  ERR_HTTP_REQUEST_TIMEOUT: [
+    '408 Request Timeout',
+    { error: 'too_slow', message: 'The request took too long. Try again.' },
+  ],
+  HPE_HEADER_OVERFLOW: ['431 Request Header Fields Too Large', TOO_LARGE],
+};
 
 function onError(err: FastifyError, req: FastifyRequest, reply: FastifyReply): FastifyReply {
   const status = err.statusCode ?? 500;
@@ -57,9 +68,16 @@ function onError(err: FastifyError, req: FastifyRequest, reply: FastifyReply): F
     req.log.error({ err }, 'request failed');
     return fail(reply, 500, 'internal', 'Something went wrong. Try again.');
   }
-  if (status === 413) return fail(reply, 413, 'too_large', 'That is too large to send.');
+  if (status === 413) return fail(reply, 413, TOO_LARGE.error, TOO_LARGE.message);
   if (status === 415) return fail(reply, 415, 'unsupported_type', 'Send JSON.');
   return fail(reply, status, BAD_REQUEST.error, BAD_REQUEST.message);
+}
+
+/** Whether there is a built web app to serve. Throws when the settings name one that isn't there. */
+export function hasWebBuild(config: Config): boolean {
+  if (existsSync(join(config.webDist, 'index.html'))) return true;
+  if (!config.webRequired) return false;
+  throw new Error(`BOARDOM_WEB_DIST has no index.html: ${config.webDist}. Run npm run build first.`);
 }
 
 /** Stops taking requests and waits for those under way, but no longer than `graceMs`. */
@@ -93,25 +111,42 @@ export function buildApp({ config, db, logStream, freeBytes = diskFree }: AppOpt
     frameworkErrors: (err, req, reply) => {
       onError(err, req, reply.headers(headers));
     },
-    // Not HTTP at all, so there is no reply object: written by hand.
-    clientErrorHandler: (_err, socket) => {
+    // Node answers these two by itself, without our headers: taken over below.
+    http: { requireHostHeader: false },
+    // Not HTTP, or too slow or too long to read, so there is no reply object: written by hand.
+    clientErrorHandler: (err, socket) => {
       if (!socket.writable) {
         socket.destroy();
         return;
       }
-      const body = JSON.stringify(BAD_REQUEST);
+      const [status, answer] = CLIENT_ERRORS[err.code] ?? ['400 Bad Request', BAD_REQUEST];
+      const body = JSON.stringify(answer);
       const lines = Object.entries({
         ...headers,
         'content-type': 'application/json; charset=utf-8',
         'content-length': String(Buffer.byteLength(body)),
         connection: 'close',
       }).map(([name, value]) => `${name}: ${value}`);
-      socket.end(['HTTP/1.1 400 Bad Request', ...lines, '', body].join('\r\n'));
+      // Ending closes only our side; a client that keeps its own open would hold the connection.
+      socket.end([`HTTP/1.1 ${status}`, ...lines, '', body].join('\r\n'), () => socket.destroy());
     },
   });
+  app.server.on('checkExpectation', (_req: IncomingMessage, res: ServerResponse) => {
+    const answer: ApiError = { error: 'bad_expectation', message: BAD_REQUEST.message };
+    const body = JSON.stringify(answer);
+    res
+      .writeHead(417, {
+        ...headers,
+        'content-type': 'application/json; charset=utf-8',
+        'content-length': Buffer.byteLength(body),
+      })
+      .end(body);
+  });
 
-  app.addHook('onRequest', async (_req, reply) => {
+  app.addHook('onRequest', async (req, reply) => {
     reply.headers(headers);
+    if (!req.headers.host) return fail(reply, 400, BAD_REQUEST.error, BAD_REQUEST.message);
+    return undefined;
   });
   app.setErrorHandler(onError);
 
@@ -129,10 +164,7 @@ export function buildApp({ config, db, logStream, freeBytes = diskFree }: AppOpt
     return { ok: true };
   });
 
-  const hasWeb = existsSync(join(config.webDist, 'index.html'));
-  if (!hasWeb && config.webRequired) {
-    throw new Error(`BOARDOM_WEB_DIST has no index.html: ${config.webDist}. Run npm run build first.`);
-  }
+  const hasWeb = hasWebBuild(config);
   if (!hasWeb) app.log.warn('no web build: only the API is served');
   if (hasWeb) {
     app.register(fastifyStatic, {

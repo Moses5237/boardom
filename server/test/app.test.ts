@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { buildApp, closeWithin } from '../src/app.ts';
 import type { AppOptions } from '../src/app.ts';
 import { readConfig } from '../src/config.ts';
@@ -131,15 +132,51 @@ async function raw(port: number, text: string): Promise<string> {
 
 test('a request too broken to route still gets the one error shape and the security headers', async (t) => {
   const { port } = await listen(t);
-  for (const text of ['GET /%zz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n', 'NOT HTTP\r\n\r\n']) {
+  const cases = [
+    ['GET /%zz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n', 400, 'bad_request'],
+    ['NOT HTTP\r\n\r\n', 400, 'bad_request'],
+    ['GET / HTTP/1.1\r\nConnection: close\r\n\r\n', 400, 'bad_request'],
+    ['GET / HTTP/1.1\r\nHost: x\r\nExpect: magic\r\nConnection: close\r\n\r\n', 417, 'bad_expectation'],
+    [`GET / HTTP/1.1\r\nHost: x\r\nX-Big: ${'a'.repeat(20_000)}\r\n\r\n`, 431, 'too_large'],
+  ] as const;
+  for (const [text, status, code] of cases) {
     const answer = await raw(port, text);
-    assert.match(answer, /^HTTP\/1\.1 400 /, text);
-    assert.match(answer, /content-security-policy: default-src 'self'/i, text);
-    assert.deepEqual(JSON.parse(answer.split('\r\n\r\n')[1] ?? ''), {
-      error: 'bad_request',
-      message: 'The request is not valid.',
-    });
+    const what = text.slice(0, 60);
+    assert.match(answer, new RegExp(`^HTTP/1\\.1 ${status} `), what);
+    assert.match(answer, /content-security-policy: default-src 'self'/i, what);
+    const body = JSON.parse(answer.split('\r\n\r\n')[1] ?? '') as Record<string, string>;
+    assert.deepEqual(Object.keys(body).sort(), ['error', 'message'], what);
+    assert.equal(body['error'], code, what);
   }
+});
+
+test('a request that is too slow is told so, and its connection is let go', async (t) => {
+  const { app } = setUp(t);
+  app.server.requestTimeout = 300;
+  app.server.headersTimeout = 300;
+  await app.ready();
+  // Node looks for slow requests on this timer, set when listening starts; 30 seconds by default.
+  Object.assign(app.server, { connectionsCheckingInterval: 100 });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  // Keeps its own side open, as a hostile client would.
+  const socket = connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+  socket.on('error', () => undefined);
+  t.after(() => socket.destroy());
+  socket.write('GET / HTTP/1.1\r\nHost: x\r\n');
+  let answer = '';
+  socket.on('data', (chunk) => (answer += String(chunk)));
+  const connections = () =>
+    new Promise<number>((resolve, reject) => {
+      app.server.getConnections((err, n) => {
+        if (err) reject(err);
+        else resolve(n);
+      });
+    });
+  await once(socket, 'end');
+  assert.match(answer, /^HTTP\/1\.1 408 [^]*"error":"too_slow"/);
+  await setTimeout(300);
+  assert.equal(await connections(), 0);
 });
 
 test('a request that stalls cannot hold up stopping', async (t) => {

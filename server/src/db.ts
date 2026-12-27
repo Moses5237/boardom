@@ -16,6 +16,8 @@ export function openDb(path: string, migrations = MIGRATIONS): Db {
   // with them on that would delete every row pointing at it. They can't be switched off inside a step.
   const db = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS, enableForeignKeyConstraints: false });
   try {
+    // Two processes making the same new file at once can fail here ("database is locked"). There is
+    // one server, and starting it again is enough.
     db.exec('PRAGMA journal_mode = WAL');
     migrate(db, migrations);
     db.exec('PRAGMA foreign_keys = ON');
@@ -32,13 +34,7 @@ export function schemaVersion(db: Db): number {
 
 export function migrate(db: Db, migrations: readonly string[]): void {
   const from = schemaVersion(db);
-  // An older build must stop here rather than run on a schema it doesn't know.
-  if (from > migrations.length) {
-    throw new Error(
-      `Database is at version ${from}, this build knows ${migrations.length}: ` +
-        'deploy a newer build, or restore the backup from before the upgrade.',
-    );
-  }
+  refuseNewer(from, migrations.length);
   for (const [i, sql] of migrations.entries()) {
     const step = i + 1;
     if (step <= from) continue;
@@ -52,6 +48,18 @@ export function migrate(db: Db, migrations: readonly string[]): void {
       }
       db.exec(`PRAGMA user_version = ${step}`);
     });
+  }
+  // Again at the end: a newer build may have gone further while this one waited.
+  refuseNewer(schemaVersion(db), migrations.length);
+}
+
+/** An older build must stop rather than run on a schema it doesn't know. */
+function refuseNewer(version: number, known: number): void {
+  if (version > known) {
+    throw new Error(
+      `Database is at version ${version}, this build knows ${known}: ` +
+        'deploy a newer build, or restore the backup from before the upgrade.',
+    );
   }
 }
 

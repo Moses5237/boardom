@@ -1,9 +1,12 @@
 import { join } from 'node:path';
-import { buildApp, closeWithin } from './app.ts';
+import { buildApp, closeWithin, hasWebBuild } from './app.ts';
 import { readConfig } from './config.ts';
 import { openDb } from './db.ts';
 
 const config = readConfig(process.env);
+// Before the database: a start that is going to be refused must not upgrade it first, or the build
+// before this one could no longer open it.
+hasWebBuild(config);
 const db = openDb(join(config.dataDir, 'boardom.db'));
 const app = buildApp({ config, db, logStream: process.stdout });
 app.addHook('onClose', () => {
