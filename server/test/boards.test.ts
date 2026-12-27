@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { ApiError, Board, BoardList, Card, CardDetails, Moved, Role, Status } from '../../shared/src/api.ts';
@@ -571,4 +574,25 @@ test('a checklist is ticked, renamed, ordered and counted on the board', async (
   assert.equal((await ada.send('POST', `cards/${a}/items`, { id: randomUUID(), title: 'x' })).body.error, 'full');
   await ada.send('DELETE', `cards/${a}`);
   assert.equal(db.prepare('SELECT count(*) AS n FROM checklist_items WHERE card_id = ?').get(a)?.['n'], 0);
+});
+
+test('what is deleted can no longer be read in the database file', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'boardom-gone-'));
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const file = join(dir, 'boardom.db');
+  const db = openDb(file);
+  db.exec("INSERT INTO boards VALUES ('b', 'B', 0); INSERT INTO lists VALUES ('l', 'b', 'L', 0)");
+  db.prepare(
+    "INSERT INTO cards (id, list_id, title, position, created_at, description) VALUES ('c', 'l', ?, 0, 0, ?)",
+  ).run('secret title', 'secret text '.repeat(1000));
+  const found = () => {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    return readFileSync(file).includes('secret t');
+  };
+  assert.equal(found(), true);
+  db.exec('DELETE FROM boards');
+  assert.equal(found(), false);
+  db.close();
 });

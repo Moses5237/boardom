@@ -13,6 +13,12 @@ export function Privacy() {
           ))}
         </section>
       ))}
+      <section>
+        <h2>{strings.privacyContact}</h2>
+        <p>
+          {strings.privacyContactText} <a href={`mailto:${strings.contact}`}>{strings.contact}</a>
+        </p>
+      </section>
       <nav>
         <Link to="/">{strings.home}</Link>
       </nav>

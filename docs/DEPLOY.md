@@ -39,7 +39,19 @@ On since 2026-12-27: one line in the server's `crontab -e`, for 03:17 UTC each n
 
 `17 3 * * * sh $HOME/boardom/deploy/backup.sh >$HOME/boardom-backups/last-run.log 2>&1`
 
-The copies stay on this server. An encrypted one elsewhere is still to come (F-8).
+### The second copy
+
+The owner's Windows PC fetches the newest one each day (`deploy/pull-backup.ps1`, from the task "Boardom backup").
+The copies are in `BoardomBackups` in the owner's user folder, encrypted for that Windows account: they open only on
+that PC, for that person. To use one, open it there with `-Open <file> -To <file.db>`, copy it to the server and
+restore it as below. The script deletes copies older than 30 days, as the privacy page promises.
+
+### Warnings
+
+`*/10 * * * * flock -n $HOME/boardom-backups/watch.lock sh $HOME/boardom/deploy/watch.sh >$HOME/boardom-backups/watch.log 2>&1`
+
+It mails `BOARDOM_ALERT_TO` when the site doesn't answer, the nightly backup is missing or the second copy is a week
+old, and when all is well again. It runs on this server, so it can't tell anyone when the whole server is down.
 
 ## Going back
 

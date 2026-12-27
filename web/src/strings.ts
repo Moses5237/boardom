@@ -70,7 +70,7 @@ export const strings = {
       title: 'Email',
       text: [
         'Boardom writes to you only about your account: codes, and changes to your password or account.',
-        'A delivery company, Brevo, passes those emails on. Our mail server keeps a list of deliveries, with addresses, for 14 days.',
+        'A delivery company, Brevo, passes those emails on. Our mail server lists the deliveries, with addresses. Newer ones push out older ones.',
       ],
     },
     {
@@ -83,11 +83,15 @@ export const strings = {
     {
       title: 'Deleting',
       text: [
-        'What you delete goes at once. Delete account, on the Account page, takes your account and your boards.',
+        'What you delete is gone from Boardom at once. Delete account, on the Account page, takes your account and your boards.',
         'Backups are made every night and hold deleted things for up to 30 days more.',
       ],
     },
   ],
+
+  privacyContact: 'Questions',
+  privacyContactText: 'Write to',
+  contact: 'boardom@purifone.cloud',
 
   logout: 'Log out',
   logoutAll: 'Log out everywhere',

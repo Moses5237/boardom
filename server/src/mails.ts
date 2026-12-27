@@ -1,4 +1,4 @@
-/** The text of every email. Plain text: nothing in it comes from what someone typed. */
+/** The text of every email. Plain text: nothing in it comes from what someone typed on the site. */
 export interface Mail {
   subject: string;
   text: string;
@@ -32,6 +32,9 @@ export const accountDeleted: Mail = {
   subject: 'Your Boardom account was deleted',
   text: 'Your account and the boards that only you were on were deleted. Backups are gone within 30 days.\n',
 };
+
+/** To whoever runs the server, from deploy/watch.sh. */
+export const alert = (text: string): Mail => ({ subject: 'Boardom needs a look', text: `${text}\n` });
 
 export const test: Mail = {
   subject: 'Boardom test mail',

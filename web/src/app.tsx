@@ -17,6 +17,9 @@ const SIGNED_OUT = new Map([
   ['/forgot', Forgot],
 ]);
 
+/** Open to everyone, logged in or not. */
+const PRIVACY = '/privacy';
+
 export function App() {
   const path = usePath();
   const session = useSyncExternalStore(watchSession, currentSession);
@@ -30,7 +33,7 @@ export function App() {
     openSession().then(
       (found) => {
         const { pathname } = window.location;
-        if (!found && !SIGNED_OUT.has(pathname) && pathname !== '/privacy') setWanted(pathname);
+        if (!found && !SIGNED_OUT.has(pathname) && pathname !== PRIVACY) setWanted(pathname);
         setState('open');
       },
       (err: unknown) => {
@@ -41,7 +44,7 @@ export function App() {
   }, []);
   useEffect(open, [open]);
 
-  const isPublic = path === '/privacy';
+  const isPublic = path === PRIVACY;
   const SignedOutPage = SIGNED_OUT.get(path);
   const target = isPublic ? path : session ? (SignedOutPage ? wanted : path) : SignedOutPage ? path : '/login';
   useEffect(() => {

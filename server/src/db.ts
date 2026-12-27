@@ -128,6 +128,8 @@ export function openDb(path: string, migrations = MIGRATIONS): Db {
     // Two processes making the same new file at once can fail here ("database is locked"). There is
     // one server, and starting it again is enough.
     db.exec('PRAGMA journal_mode = WAL');
+    // What is deleted is written over, not only marked as free.
+    db.exec('PRAGMA secure_delete = ON');
     migrate(db, migrations);
     db.exec('PRAGMA foreign_keys = ON');
   } catch (e) {
