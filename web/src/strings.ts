@@ -63,7 +63,7 @@ export const strings = {
   pictureSaved: 'Picture saved',
   pictureRemoved: 'Picture removed',
   badPicture: 'Couldn’t read that picture. Choose a JPEG or PNG.',
-  aboutHint: 'People on your boards see it. For example: On holiday until Monday',
+  aboutHint: 'For example: On holiday until Monday',
   statusSaved: 'Status saved',
   changePassword: 'Change password',
   changeNote: 'Logs out your other devices',

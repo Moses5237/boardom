@@ -501,6 +501,10 @@ main.panel {
   margin: 0;
 }
 
+.box .row + .problem + form {
+  margin-top: 1rem;
+}
+
 .empty {
   color: var(--soft);
 }
