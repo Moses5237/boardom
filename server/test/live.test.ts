@@ -418,9 +418,12 @@ test('someone hears when an invite or a board they see goes', async (t) => {
 
   await inviteBy(ada);
   await hears('renamed', () => ada.send('PATCH', `boards/${board}`, { title: 'Work' }));
+  const before = count();
+  await ada.send('PATCH', `boards/${board}`, { title: 'Work' });
   db.exec('DELETE FROM invites');
   join(board, cid.id, 'owner');
   await inviteBy(cid);
+  assert.equal(count(), before + 1, 'the same name again is no news');
   await hears('the inviter is no owner now', () => ada.send('PATCH', member, { role: 'viewer' }));
   await ada.send('PATCH', member, { role: 'owner' });
   await inviteBy(cid);

@@ -188,3 +188,57 @@ test('typing on an open card goes on while someone else changes that card', asyn
   await expect(bob.getByRole('alert').filter({ hasText: 'Someone changed this' })).toContainText('theirs');
   await expect(bob.getByRole('textbox', { name: 'Description' })).toHaveValue('mine');
 });
+
+test('a card deleted during a break still shows what was typed on it', async ({ page }) => {
+  await bobJoins(page);
+  await button(bob, 'milk').click();
+  await field(bob, 'New comment').fill('Half written');
+  blocked = true;
+  await lines.at(-1)?.close();
+  await button(page, 'Actions for milk').click();
+  await page.getByRole('menuitem', { name: 'Delete card' }).click();
+  await button(page, 'Delete').click();
+  await expectCards(page, 'To do', ['bread', 'eggs']);
+  blocked = false;
+  await bob.evaluate(() => window.dispatchEvent(new Event('online')));
+  const gone = bob.getByRole('dialog', { name: 'milk' });
+  await expect(gone.getByText('This card was deleted')).toBeVisible();
+  await expect(gone.getByText('Half written')).toBeVisible();
+  await button(bob, 'Close').click();
+  await expect(gone).toHaveCount(0);
+  expect(await bob.evaluate(() => Object.keys(sessionStorage).length)).toBe(0);
+});
+
+test('when someone deletes the list, what was typed there is not lost without a word', async ({ page }) => {
+  await bobJoins(page);
+  await field(bob, 'Add card to Shop').click();
+  await bob.keyboard.type('cheese');
+  await button(page, 'Settings for list Shop').click();
+  await button(page, 'Delete list').click();
+  await button(page, 'Delete').click();
+  await expect(bob.getByText('Not saved: new “cheese”. That list was deleted')).toBeVisible();
+  await expect(heading(bob, 'Home')).toBeFocused();
+});
+
+test('when someone deletes a comment that is being changed, the text and the focus stay on the card', async ({
+  page,
+}) => {
+  await bobJoins(page);
+  await button(bob, 'milk').click();
+  await field(bob, 'New comment').fill('first');
+  await button(bob, 'Add comment').click();
+  await comments(bob)
+    .getByRole('button', { name: /^Actions/ })
+    .click();
+  await bob.getByRole('menuitem', { name: 'Edit' }).click();
+  await field(bob, 'Edit comment').fill('first, changed');
+  await button(page, 'milk').click();
+  await comments(page)
+    .getByRole('button', { name: /^Actions/ })
+    .click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await button(page, 'Delete').last().click();
+  await expect(comments(bob).getByRole('listitem')).toHaveCount(0);
+  await expect(comments(bob).getByText('first, changed')).toBeVisible();
+  await expect(comments(bob).getByRole('heading', { name: 'Comments' })).toBeFocused();
+});

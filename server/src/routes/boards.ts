@@ -93,10 +93,20 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
   });
 
   app.patch<ById & { Body: RenameRequest }>('/api/boards/:id', rename, (req, reply) => {
-    const { boardId } = access(ctx, req, 'board', req.params.id, 'owner');
-    db.prepare('UPDATE boards SET title = ? WHERE id = ?').run(readTitle(req.body.title), boardId);
-    live.tell(reply, boardId, 'head');
-    live.tellPeople(whoSee(db, boardId));
+    const { boardId, userId } = access(ctx, req, 'board', req.params.id, 'owner');
+    const wanted = readTitle(req.body.title);
+    const isNew = tx(db, () => {
+      const { title: old } = db.prepare('SELECT title FROM boards WHERE id = ?').get(boardId) as { title: string };
+      if (old === wanted) return false;
+      // Everyone who sees the name reads their boards again.
+      limitCreates(userId);
+      db.prepare('UPDATE boards SET title = ? WHERE id = ?').run(wanted, boardId);
+      return true;
+    });
+    if (isNew) {
+      live.tell(reply, boardId, 'head');
+      live.tellPeople(whoSee(db, boardId));
+    } else live.already(reply, boardId);
     return done(reply);
   });
 

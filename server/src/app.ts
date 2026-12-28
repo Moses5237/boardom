@@ -29,6 +29,7 @@ const BODY_LIMIT = 64 * 1024;
 const MIN_FREE_BYTES = 200 * 1024 * 1024;
 
 const LIVE = '/api/live';
+const isLive = ({ url }: { url?: string }) => url?.split('?')[0] === LIVE;
 
 const cspFor = (origin: string) =>
   [
@@ -105,8 +106,6 @@ function onError(err: FastifyError | Refusal, req: FastifyRequest, reply: Fastif
 }
 
 /** Whether there is a built web app to serve. Throws when the settings name one that isn't there. */
-const isLive = ({ url }: { url?: string }) => url?.split('?')[0] === LIVE;
-
 export function hasWebBuild(config: Config): boolean {
   if (existsSync(join(config.webDist, 'index.html'))) return true;
   if (!config.webRequired) return false;

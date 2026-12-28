@@ -126,8 +126,7 @@ export function placeAt(items: Item[], id: string, index: number): Place {
   return { prev: others[index - 1]?.id ?? null, next: others[index]?.id ?? null };
 }
 
-/** What someone changed, as the server tells it: how the thing is now. */
-/** `open` is the card on screen. */
+/** What someone changed, as the server tells it: how the thing is now. `open` is the card on screen. */
 export function applyNews(board: Board, news: BoardNews, open: string | null = null): Board {
   if (news.kind === 'cardGone') return removeCard(board, news.id);
   if (news.kind === 'lists') {

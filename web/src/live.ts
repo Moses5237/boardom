@@ -236,8 +236,11 @@ export class LiveLink {
     const { listener } = this.board;
     if (message.kind === 'ready') listener.ready(message.seq);
     else if (message.kind === 'gone') listener.gone();
-    else listener.news(message.news, message.seq);
+    // Anything else is from a newer server.
+    else if (isNews(message)) listener.news(message.news, message.seq);
   }
 }
+
+const isNews = ({ kind }: { kind: string }) => kind === 'news';
 
 type Timer = ReturnType<typeof setTimeout>;

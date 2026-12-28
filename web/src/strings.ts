@@ -236,6 +236,7 @@ export const strings = {
   isNew: 'New',
   cardGone: 'Card not found',
   cardDeleted: 'This card was deleted',
+  listDeleted: 'That list was deleted',
   noticeText: {
     joined: (by: string, about: string) => `${by} joined “${about}”`,
     declined: (_by: string, about: string) => `Your invite to “${about}” was declined`,

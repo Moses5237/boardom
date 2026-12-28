@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { LIMITS } from '../../shared/src/limits.ts';
 
@@ -7,12 +7,25 @@ interface QuickAddProps {
   button: string;
   focusKey: string;
   onAdd: (title: string) => Promise<boolean>;
+  /** Told what was typed when this goes. */
+  onLost?: (typed: string) => void;
 }
 
 /** A title and Enter. A title that is turned down comes back, unless the next one is being typed. */
-export function QuickAdd({ label, button, focusKey, onAdd }: QuickAddProps) {
+export function QuickAdd({ label, button, focusKey, onAdd, onLost }: QuickAddProps) {
   const [title, setTitle] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const last = useRef({ title, onLost });
+  useEffect(() => {
+    last.current = { title, onLost };
+  });
+  useEffect(
+    () => () => {
+      const typed = last.current.title.trim();
+      if (typed) last.current.onLost?.(typed);
+    },
+    [],
+  );
   function submit(e: SubmitEvent): void {
     e.preventDefault();
     const wanted = title.trim();

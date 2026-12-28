@@ -32,6 +32,9 @@ interface BoardState {
   unsaved: number;
 }
 
+/** Another kind of news is from a newer server: the board is read instead. */
+const KINDS = new Set<string>(['head', 'lists', 'card', 'cardGone'] satisfies BoardNews['kind'][]);
+
 /** Nothing is wrong with the change itself: it is kept, to be sent again. */
 const PASSING = new Set(['signed_out', 'offline', 'busy', 'too_many_tries', 'unexpected']);
 
@@ -56,6 +59,8 @@ export class BoardStore implements BoardListener {
   private running: Promise<void> | null = null;
   /** The card whose details are read with the board: the last one opened. */
   private opened: string | null = null;
+  /** The card whose window shows. When someone deletes it, what was typed there stays until it is closed. */
+  onScreen: string | null = null;
   private loads = 0;
   /** The newest read: one that was overtaken waits for it. */
   private latest: Promise<void> = Promise.resolve();
@@ -69,6 +74,8 @@ export class BoardStore implements BoardListener {
   /** A board read before this one may miss something that was never told. */
   private needs = 0;
   private detailReads = 0;
+  /** Of the open card, when they came before the board did. */
+  private early: CardDetails | null = null;
   /** The `seq` of the change that was last saved here. */
   private answered = 0;
   private readonly listeners = new Set<(news: BoardNews | null) => void>();
@@ -118,6 +125,10 @@ export class BoardStore implements BoardListener {
   };
 
   readonly news = (news: BoardNews, seq: number) => {
+    if (!KINDS.has(news.kind)) {
+      void this.load();
+      return;
+    }
     if (this.reading) this.told.push({ news, seq });
     if (this.saved && seq > this.saved.seq) {
       this.saved = { ...applyNews(this.saved, news, this.opened), seq };
@@ -134,7 +145,7 @@ export class BoardStore implements BoardListener {
 
   /** Without a live connection, now and then. */
   poll(): void {
-    void this.retry();
+    void this.retry(true);
     this.tellNews(null);
   }
 
@@ -178,6 +189,7 @@ export class BoardStore implements BoardListener {
         return;
       }
       if (this.saved && details) this.saved = changeCard(this.saved, id, { details });
+      this.early = details;
       this.show();
     } catch {
       // This says what is wrong.
@@ -186,6 +198,7 @@ export class BoardStore implements BoardListener {
   }
 
   openCard(id: string): Promise<void> {
+    if (id !== this.opened) this.early = null;
     this.opened = id;
     return this.load();
   }
@@ -237,7 +250,7 @@ export class BoardStore implements BoardListener {
         return;
       }
       // A read of only the details that began later has newer ones, or will.
-      const kept = this.saved && opened && findCard(this.saved, opened)?.card.details;
+      const kept = (this.saved && opened && findCard(this.saved, opened)?.card.details) ?? this.early;
       const newest = mineDetails === this.detailReads ? details : kept;
       this.saved = opened && newest ? changeCard(fresh, opened, { details: newest }) : fresh;
       for (const { news, seq } of this.told) {
@@ -305,9 +318,10 @@ export class BoardStore implements BoardListener {
       this.sent++;
       if (problem) refused = true;
       else if (this.saved) this.saved = this.withSaved(this.saved, next);
-      this.show(
-        problem ? { refused: [...this.state.refused, strings.notSaved(next.label, problem.message)] } : undefined,
-      );
+      this.show({
+        problem: '',
+        ...(problem && { refused: [...this.state.refused, strings.notSaved(next.label, problem.message)] }),
+      });
       next.settle(!problem);
     }
     if (refused) await this.load();
@@ -325,17 +339,22 @@ export class BoardStore implements BoardListener {
     return changeCard(board, id, { details });
   }
 
-  /** Sends what is waiting, then fetches the board. */
-  async retry(): Promise<void> {
-    if (await this.finish()) await this.load();
+  /** Sends what is waiting, then fetches the board. Quietly, a problem that is still there isn't said again. */
+  async retry(quiet = false): Promise<void> {
+    if (await this.finish(quiet)) await this.load();
   }
 
   /** Whether everything is saved, after trying. */
-  async finish(): Promise<boolean> {
+  async finish(quiet = false): Promise<boolean> {
     if (!this.waiting.length) return true;
-    if (this.state.problem) this.show({ problem: '' });
+    if (this.state.problem && !quiet) this.show({ problem: '' });
     await this.send();
     return !this.waiting.length;
+  }
+
+  /** Something typed that can't be saved any more. */
+  refuse(label: string, why: string): void {
+    this.show({ refused: [...this.state.refused, strings.notSaved(label, why)] });
   }
 
   readonly forgetRefused = () => {

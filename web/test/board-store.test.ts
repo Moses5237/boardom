@@ -305,3 +305,42 @@ test('what is added to the open card stays on it when the news of it comes befor
   await (await next('GET cards/a')).answer({ ...none, checklist: [one] });
   assert.equal(shown(), 'one');
 });
+
+test('what is on a card shows also when it was read again before the board came', async () => {
+  const { store, asked, next } = setUp();
+  void store.openCard('a');
+  const board = await next('GET boards/board');
+  const first = await next('GET cards/a');
+  store.ready(1);
+  const text = (description: string) => ({ description, revision: 1, checklist: [] });
+  await (await next('GET cards/a')).answer(text('newest'));
+  await first.answer(text('older'));
+  const plain = aBoard();
+  for (const card of plain.lists.flatMap((l) => l.cards)) delete card.details;
+  await board.answer(plain);
+  assert.equal(findCard(store.state.board ?? plain, 'a')?.card.details?.description, 'newest');
+  assert.equal(asked.length, 0);
+});
+
+test('looking again by itself does not say the same problem again', async () => {
+  const { store, next, open, add } = setUp();
+  await open();
+  void add('one');
+  await (await next('POST one')).refuse('offline');
+  const said: string[] = [];
+  store.watch(() => said.push(store.state.problem));
+  store.poll();
+  await (await next('POST one')).refuse('offline');
+  assert.deepEqual([...new Set(said)], ['offline']);
+  store.poll();
+  await (await next('POST one')).answer();
+  assert.equal(store.state.problem, '');
+});
+
+test('news of a kind that is not known yet reads the board again', async () => {
+  const { store, next, open } = setUp();
+  await open();
+  store.news({ kind: 'later' } as unknown as BoardNews, 2);
+  await (await next('GET boards/board')).answer({ ...aBoard(), seq: 2 });
+  assert.equal(store.state.board?.seq, 2);
+});

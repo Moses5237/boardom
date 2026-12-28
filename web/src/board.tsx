@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Label, Named } from '../../shared/src/api.ts';
 import { useActions } from './board-actions.ts';
 import type { Actions, News } from './board-actions.ts';
@@ -12,8 +12,9 @@ import { CardFacts, Faces } from './card-facts.tsx';
 import { useCardDrops, useDraggableCard, useDroppableList } from './drag.ts';
 import type { Drop } from './drag.ts';
 import { LeftDraft } from './description.tsx';
-import { draftsOn, draftsOnCard, dropDraftsOn, warnAbout } from './drafts.ts';
+import { draftsOn, draftsOnCard, dropCardDrafts, dropDraftsOn, warnAbout } from './drafts.ts';
 import { ConfirmDialog, Dialog } from './dialog.tsx';
+import { useKeepFocus } from './focus.ts';
 import { Link, Page } from './form.tsx';
 import { Icon } from './icons.tsx';
 import { LabelsDialog } from './labels.tsx';
@@ -45,16 +46,11 @@ function useFocusAfterDrawing(): (key: string) => void {
   }, []);
 }
 
-/** Someone else may move the card that has the focus to another list, or delete it: the focus goes with it, or
- *  to the heading. */
-function useKeepFocus(): void {
-  // Read while the old board is still on the page.
-  const held = document.activeElement?.closest<HTMLElement>('[data-card]')?.dataset['card'];
-  useLayoutEffect(() => {
-    if (!held || document.activeElement !== document.body) return;
-    const card = document.querySelector<HTMLElement>(`[data-focus="card:${held}"]`);
-    (card ?? document.querySelector('h1'))?.focus({ preventScroll: true });
-  });
+/** To the card, when someone moved it to another list, or else to a heading that can be reached. */
+function besideLost(was: Element): HTMLElement | null {
+  const card = was.closest<HTMLElement>('[data-card]')?.dataset['card'];
+  const moved = card && document.querySelector<HTMLElement>(`[data-focus="card:${card}"]`);
+  return moved || document.querySelector<HTMLElement>('dialog[open] h2') || document.querySelector('h1');
 }
 
 /** A short break is nothing to worry anyone with. */
@@ -102,7 +98,7 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
   const [members, setMembers] = useState(false);
   const focus = useFocusAfterDrawing();
   const actions = useActions(store, id, setNews, focus);
-  useKeepFocus();
+  useKeepFocus(besideLost);
 
   const { named, load } = mine;
   const title = board?.title;
@@ -138,8 +134,16 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
   const shown = useRef({ id: '', title: '' });
   const openTitle = board && openCard !== null ? findCard(board, openCard)?.card.title : undefined;
   useEffect(() => {
-    if (openCard !== null && openTitle !== undefined) shown.current = { id: openCard, title: openTitle };
-  }, [openCard, openTitle]);
+    if (openCard === null || openTitle === undefined) return;
+    shown.current = { id: openCard, title: openTitle };
+    store.onScreen = openCard;
+  }, [store, openCard, openTitle]);
+  useEffect(
+    () => () => {
+      store.onScreen = null;
+    },
+    [store, openCard],
+  );
 
   // Deleted here: its window goes with it, and in Firefox before it can say that it closed.
   const deletedHere =
@@ -298,7 +302,7 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
           </button>
         </div>
       )}
-      {cardId !== null && looked === cardId && !problem && !findCard(board, cardId) && (
+      {cardId !== null && looked === cardId && !problem && !findCard(board, cardId) && shown.current.id !== cardId && (
         <p role="alert" className="problem">
           {strings.cardGone}
         </p>
@@ -320,6 +324,12 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
               void store.openCard(cardId);
             }}
             onDelete={setAsked}
+            onLost={(typed) => {
+              const now = store.state.board;
+              if (now && !now.lists.some((l) => l.id === list.id)) {
+                store.refuse(strings.addingOf(typed), strings.listDeleted);
+              }
+            }}
           />
         ))}
         {canEdit && (
@@ -349,6 +359,7 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
         <Dialog
           title={shown.current.title}
           onClose={() => {
+            dropCardDrafts(userId, id, openCard);
             focus('heading');
             closeCard('heading');
           }}
@@ -432,9 +443,12 @@ interface ColumnProps {
   actions: Actions;
   onOpen: (cardId: string, move?: boolean) => void;
   onDelete: (cardId: string) => void;
+  /** It goes while a card is being typed. */
+  onLost: (typed: string) => void;
 }
 
-function ListColumn({ list, labels, members, index, count, others, canEdit, actions, onOpen, onDelete }: ColumnProps) {
+function ListColumn(props: ColumnProps) {
+  const { list, labels, members, index, count, others, canEdit, actions, onOpen, onDelete, onLost } = props;
   const [settings, setSettings] = useState(false);
   const section = useRef<HTMLElement>(null);
   const over = useDroppableList(section, list.id, canEdit);
@@ -481,6 +495,7 @@ function ListColumn({ list, labels, members, index, count, others, canEdit, acti
           button={strings.addCard}
           focusKey={`add:${list.id}`}
           onAdd={(title) => actions.addCard(list.id, title)}
+          onLost={onLost}
         />
       )}
       {settings && canEdit && (

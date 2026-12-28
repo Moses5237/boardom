@@ -61,9 +61,11 @@ function storeOf(id: string, userId: string): BoardStore {
       (board) => {
         warnAbout(id, true);
         // What was typed for a card that is gone can't be reached any more. When the whole board is gone,
-        // its page still shows it.
+        // its page still shows it, and so does the window of a card that was open.
         const cards = new Set(board.lists.flatMap((l) => l.cards.map((c) => c.id)));
-        for (const key of draftsOn(userId, id)) if (!cards.has(cardOf(key))) keepDraft(userId, id, key, null);
+        for (const key of draftsOn(userId, id)) {
+          if (!cards.has(cardOf(key)) && cardOf(key) !== made.onScreen) keepDraft(userId, id, key, null);
+        }
       },
     );
     store = made;
