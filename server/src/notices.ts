@@ -19,10 +19,12 @@ export function notify(db: Db, now: number, { kind, to, by, boardId, cardId = nu
   if (to === by) return;
   // Whoever invited an address doesn't learn the name behind it from a no.
   const actor = kind === 'declined' ? null : by;
-  db.prepare(
-    `DELETE FROM notices WHERE user_id = ? AND read = 0 AND kind = ? AND board_id = ? AND card_id IS ?
-       AND actor_id IS ?`,
-  ).run(to, kind, boardId, cardId, actor);
+  if (actor) {
+    db.prepare(
+      `DELETE FROM notices WHERE user_id = ? AND read = 0 AND kind = ? AND board_id = ? AND card_id IS ?
+         AND actor_id = ?`,
+    ).run(to, kind, boardId, cardId, actor);
+  }
   db.prepare(
     `INSERT INTO notices (id, user_id, kind, actor_id, board_id, card_id, about, created_at)
      SELECT :id, :to, :kind, :actor, b.id, c.id, coalesce(c.title, b.title), :now

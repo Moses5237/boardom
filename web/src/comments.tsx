@@ -178,8 +178,9 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
                         },
                     );
                   }}
-                  onDone={(stayed) => {
+                  onDone={(stayed, unsure) => {
                     edit(c.id, false);
+                    if (unsure) void load();
                     if (stayed) focusOn(c.id);
                   }}
                 />
@@ -269,8 +270,9 @@ interface FormProps {
   submit: string;
   /** The id stays the same when the same text is sent again, so a lost answer makes no second comment. */
   onSend: (text: string, id: string) => Promise<void>;
-  /** For one that is being changed: ends that, and says whether the focus is still in the form. */
-  onDone?: (stayed: boolean) => void;
+  /** For one that is being changed: ends that. Says whether the focus is still in the form, and whether the
+   *  server may have another text than the page, since an answer was lost. */
+  onDone?: (stayed: boolean, unsure: boolean) => void;
   refused: (err: unknown) => void;
 }
 
@@ -286,13 +288,21 @@ function CommentForm({ store, draftKey, text, submit, onSend, onDone, refused }:
   const [problem, setProblem] = useState('');
   const isEdit = onDone !== undefined;
 
+  // One that opens again by itself, with what was typed, takes the focus from nobody.
+  const chosen = isEdit && left === null;
   useEffect(() => {
-    if (isEdit) box.current?.focus();
-  }, [isEdit]);
+    if (chosen) box.current?.focus();
+  }, [chosen]);
 
   function keep(next: string): void {
     setTyped(next);
-    keepDraft(store.userId, store.id, draftKey, next === text ? null : { text: next, revision: 0 });
+    const { id: sentId, text: sent } = tried.current;
+    keepDraft(
+      store.userId,
+      store.id,
+      draftKey,
+      next === text ? null : { text: next, revision: 0, ...(sentId && next === sent && { id: sentId }) },
+    );
   }
 
   async function send(): Promise<void> {
@@ -304,19 +314,20 @@ function CommentForm({ store, draftKey, text, submit, onSend, onDone, refused }:
     }
     setBusy(true);
     setProblem('');
-    if (!tried.current.id || tried.current.text !== typed) tried.current = { id: crypto.randomUUID(), text: typed };
+    const unsure = tried.current.id !== '';
+    if (!unsure || tried.current.text !== typed) tried.current = { id: crypto.randomUUID(), text: typed };
     const { id: sentId } = tried.current;
     // Kept with its id: the card or the tab may close before the answer comes.
     if (!isEdit) keepDraft(store.userId, store.id, draftKey, { text: typed, revision: 0, id: sentId });
     try {
-      if (!isEdit || typed !== text) await onSend(typed, sentId);
+      if (!isEdit || unsure || typed !== text) await onSend(typed, sentId);
       tried.current = { id: '', text: '' };
       // Unless they typed on while it was being sent.
       const now = box.current ? box.current.value : readDraft(store.userId, store.id, draftKey)?.text;
       if (now !== typed) return;
       keepDraft(store.userId, store.id, draftKey, null);
       if (!isEdit) setTyped('');
-      onDone?.(form.current?.contains(document.activeElement) ?? false);
+      onDone?.(form.current?.contains(document.activeElement) ?? false, false);
     } catch (err) {
       setProblem(messageOf(err));
       refused(err);
@@ -361,7 +372,7 @@ function CommentForm({ store, draftKey, text, submit, onSend, onDone, refused }:
               className="quiet"
               onClick={() => {
                 keep(text);
-                onDone(true);
+                onDone(true, tried.current.id !== '');
               }}
             >
               {strings.cancel}

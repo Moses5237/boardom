@@ -673,8 +673,11 @@ main.board {
 
   .wide .dialog-head {
     position: sticky;
-    top: 0;
+    /* Over the window's own padding too, or the card shows above it. */
+    top: -1.25rem;
     z-index: 1;
+    margin-top: -1.25rem;
+    padding-top: 1.25rem;
     background: var(--panel);
   }
 

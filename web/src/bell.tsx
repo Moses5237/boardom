@@ -57,7 +57,7 @@ export function Bell({ path }: { path: string }) {
     if (!newest || !found.some((n) => !n.read)) return;
     setFresh(new Set(found.filter((n) => !n.read).map((n) => n.id)));
     try {
-      await call('POST', 'notifications/read', { upTo: newest.id });
+      await call('POST', 'notifications/read', { upTo: newest.at });
       setNotices((now) => now && now.map((n) => ({ ...n, read: true })));
     } catch {
       // They stay new, and are marked as seen the next time.

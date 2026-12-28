@@ -130,8 +130,9 @@ test('joining, declining and a new role are told, and the bell keeps the newest 
     return id;
   };
   await eve.send('POST', `invites/${await invite()}/decline`);
+  await eve.send('POST', `invites/${await invite()}/decline`);
   await eve.send('POST', `invites/${await invite()}/accept`);
-  assert.deepEqual(await news(ada), ['eve joined Home', 'null declined Home']);
+  assert.deepEqual(await news(ada), ['eve joined Home', 'null declined Home', 'null declined Home']);
   await ada.send('PATCH', `boards/${board}/members/${vic.id}`, { role: 'editor' });
   await ada.send('PATCH', `boards/${board}/members/${vic.id}`, { role: 'editor' });
   assert.deepEqual(await news(vic), ['ada role Home']);
@@ -140,13 +141,30 @@ test('joining, declining and a new role are told, and the bell keeps the newest 
   const list = async () => (await bob.send<NoticeList>('GET', 'notifications')).body.notices;
   const [seen] = await list();
   await say(ada, 'later');
-  assert.equal((await vic.send('POST', 'notifications/read', { upTo: seen?.id })).status, 204);
+  assert.equal((await vic.send('POST', 'notifications/read', { upTo: seen?.at })).status, 204);
   assert.deepEqual(
     (await list()).map((n) => n.read),
     [false, false],
     "someone else's changes nothing",
   );
-  await bob.send('POST', 'notifications/read', { upTo: seen?.id });
+  await bob.send('POST', 'notifications/read', { upTo: seen?.at });
+  assert.deepEqual(
+    (await list()).map((n) => [n.kind, n.read]),
+    [
+      ['comment', false],
+      ['assigned', true],
+    ],
+  );
+});
+
+test('news that was replaced after it was seen leaves the older news read', async (t) => {
+  const { ada, bob, card, say } = await shared(t);
+  await ada.send('PUT', `cards/${card}/assignees/${bob.id}`);
+  await say(ada, 'one');
+  const list = async () => (await bob.send<NoticeList>('GET', 'notifications')).body.notices;
+  const [seen] = await list();
+  await say(ada, 'two');
+  await bob.send('POST', 'notifications/read', { upTo: seen?.at });
   assert.deepEqual(
     (await list()).map((n) => [n.kind, n.read]),
     [

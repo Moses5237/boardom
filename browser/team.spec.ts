@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import {
   button,
   card,
@@ -254,6 +254,82 @@ test('two comments can be changed at once, and what was typed for a deleted one 
   await openCard(page, 'milk');
   await expect(comments(page).getByText('Text you haven’t saved')).toBeVisible();
   await expect(comments(page).getByText('one changed')).toBeVisible();
+});
+
+test('after a lost answer, a change back to the first text is sent too', async ({ page }) => {
+  await openCard(page, 'milk');
+  await addComment(page, 'first');
+  const change = async (text: string) => {
+    await field(page, 'Edit comment').fill(text);
+    await button(page, 'Save comment').click();
+  };
+  await page.route('**/api/comments/*', async (route) => {
+    await route.fetch();
+    return route.abort();
+  });
+  await comments(page)
+    .getByRole('button', { name: /^Actions/ })
+    .click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await change('second');
+  await expect(comments(page).getByText('No connection')).toBeVisible();
+  // Cancel shows what the server has.
+  await button(page, 'Cancel').click();
+  await expect(comments(page).getByText('second')).toBeVisible();
+
+  await comments(page)
+    .getByRole('button', { name: /^Actions/ })
+    .click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await change('third');
+  await expect(comments(page).getByText('No connection')).toBeVisible();
+  await page.unroute('**/api/comments/*');
+  await change('second');
+  await expect(field(page, 'Edit comment')).toHaveCount(0);
+  await openCard(bob, 'milk');
+  await expect(comments(bob).getByText('second')).toBeVisible();
+});
+
+test('nothing that arrives late takes the focus from someone who types', async ({ page }) => {
+  // A comment being changed opens again when the comments come.
+  await openCard(page, 'milk');
+  await addComment(page, 'one');
+  await comments(page)
+    .getByRole('button', { name: /^Actions/ })
+    .click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await field(page, 'Edit comment').fill('changed');
+  await button(page, 'Close').click();
+  let release = () => {};
+  let hold = new Promise<void>((done) => (release = done));
+  const late = async (route: Route) => {
+    await hold;
+    return route.continue();
+  };
+  await page.route('**/comments', late);
+  await openCard(page, 'milk');
+  await field(page, 'New comment').click();
+  release();
+  await expect(field(page, 'Edit comment')).toHaveValue('changed');
+  await expect(field(page, 'New comment')).toBeFocused();
+  await page.unroute('**/comments');
+  await settled(page, () => page.getByRole('checkbox', { name: 'Bob' }).check(), '/assignees/');
+
+  // The boards in the side panel come after a card was closed that a notification had opened.
+  hold = new Promise<void>((done) => (release = done));
+  await bob.route((url) => url.pathname === '/api/boards', late);
+  await bob.reload();
+  await bell(bob).click();
+  await bob.getByRole('link', { name: 'Ada added you to “milk”' }).click();
+  await expect(bob.getByRole('dialog', { name: 'milk' })).toBeVisible();
+  await button(bob, 'Close').click();
+  await expect(button(bob, 'milk')).toBeFocused();
+  await field(bob, 'Add card to To do').click();
+  const boards = bob.waitForResponse((r) => new URL(r.url()).pathname === '/api/boards');
+  release();
+  await boards;
+  await bob.keyboard.type('butter', { delay: 40 });
+  await expect(field(bob, 'Add card to To do')).toHaveValue('butter');
 });
 
 test('Back closes a card that a notification opened', async ({ page }) => {

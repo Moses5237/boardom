@@ -57,7 +57,7 @@ export const done = (reply: FastifyReply) => reply.code(204).send();
 export function countersOn({ db, config, now }: Ctx) {
   return {
     count: (sql: string, id: string) => (db.prepare(sql).get(id) as { n: number }).n,
-    /** Only for what is really made: sending again what was saved is never refused. A refusal rolls back,
+    /** Only for what is really made or changed: sending again what was saved is never refused. A refusal rolls back,
      *  its own count too, so the count stays at the limit. */
     limitCreates: (userId: string) => {
       refuseFor(overLimit(db, config.secret, CREATES, userId, now()), 'Too many changes.');

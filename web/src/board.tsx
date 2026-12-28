@@ -273,6 +273,8 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
           onClose={() => {
             setOpenCard(null);
             if (cardId === null) return;
+            // Not Back: the focus is moved here.
+            led.current = null;
             // Nothing was pressed here to go back to.
             focus(`card:${open.card.id}`);
             go(`/b/${id}`, 'replace');

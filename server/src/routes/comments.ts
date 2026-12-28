@@ -162,11 +162,14 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId } = access(ctx, req, 'comment', id, 'editor');
       if (authorOf(id) !== userId) throw notYours();
       const wanted = readText(req.body.text);
-      const { text: old } = readComment(id);
-      if (old === wanted) return done(reply);
-      checkRoom(boardId, wanted, old);
-      db.prepare('UPDATE comments SET text = ?, edited = 1 WHERE id = ?').run(wanted, id);
-      return done(reply);
+      return tx(db, () => {
+        const { text: old } = readComment(id);
+        if (old === wanted) return done(reply);
+        limitCreates(userId);
+        checkRoom(boardId, wanted, old);
+        db.prepare('UPDATE comments SET text = ?, edited = 1 WHERE id = ?').run(wanted, id);
+        return done(reply);
+      });
     },
   );
 
@@ -191,16 +194,17 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
     return { notices: rows.map((row) => ({ ...row, read: row.read === 1 })) };
   });
 
-  /** Up to the newest one that was seen: what came since stays new. */
-  app.post<{ Body: { upTo: string } }>(
+  /** Up to the time of the newest one that was seen: what came since stays new. Not by its id: newer news may
+   *  have taken its place. */
+  app.post<{ Body: { upTo: number } }>(
     '/api/notifications/read',
-    { schema: { body: object({ upTo: uuid }) } },
+    { schema: { body: object({ upTo: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER } }) } },
     (req, reply) => {
       const { id } = signedIn(ctx, req).user;
-      db.prepare(
-        `UPDATE notices SET read = 1 WHERE user_id = :id AND read = 0 AND (created_at, rowid) <=
-           (SELECT created_at, rowid FROM notices WHERE id = :upTo AND user_id = :id)`,
-      ).run({ id, upTo: req.body.upTo });
+      db.prepare('UPDATE notices SET read = 1 WHERE user_id = ? AND read = 0 AND created_at <= ?').run(
+        id,
+        req.body.upTo,
+      );
       return done(reply);
     },
   );

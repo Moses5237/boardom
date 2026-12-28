@@ -264,7 +264,7 @@ export interface CommentRequest {
 
 export type NoticeKind = 'joined' | 'declined' | 'role' | 'removed' | 'assigned' | 'comment';
 
-/** GET /api/notifications, newest first. POST /api/notifications/read takes `upTo`, the id of the newest seen. */
+/** GET /api/notifications, newest first. POST /api/notifications/read takes `upTo`, the time of the newest seen. */
 export interface NoticeList {
   notices: {
     id: string;
