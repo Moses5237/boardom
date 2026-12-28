@@ -14,7 +14,7 @@ const NAME = 'boardom-2026-12-27T03-17-00-000Z.db';
 const DOCKER = `#!/bin/sh
 case "$*" in
   *" save") echo "/data/${NAME}" ;;
-  *" cp "*) cp "$HOME/volume/${NAME}" "$4"; [ ! -f "$HOME/damage" ] || echo x >>"$4" ;;
+  *" cp "*) cp "$HOME/volume/${NAME}" "$4"; [ ! -f "$HOME/damage" ] || echo x >>"$4"; [ ! -f "$HOME/kill" ] || kill -TERM $PPID ;;
   *" sha256sum "*) sha256sum "$HOME/volume/${NAME}" ;;
   *" rm "*) rm -f "$HOME/volume/${NAME}" ;;
 esac
@@ -45,6 +45,14 @@ test(
     assert.deepEqual(readdirSync(at('volume')), [], 'no copy is left where nothing would delete it');
 
     rmSync(at('damage'));
+    writeFileSync(at('kill'), '');
+    assert.notEqual(run(), 0);
+    assert.deepEqual(
+      [readdirSync(at('boardom-backups')), readdirSync(at('volume'))],
+      [[], []],
+      'nor when it is stopped',
+    );
+    rmSync(at('kill'));
     const older = Array.from(
       { length: 30 },
       (_, i) => `boardom-2026-11-${String(i + 1).padStart(2, '0')}T03-17-00-000Z.db`,

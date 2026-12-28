@@ -10,6 +10,8 @@ path=$(docker compose exec -T app node --disable-warning=ExperimentalWarning ser
 name=$(basename "$path")
 # Nothing half done stays: on the volume and as .part, nothing would delete it in time.
 trap 'rm -f -- "$dir/$name.part"; docker compose exec -T app rm -f -- "$path" </dev/null || :' EXIT
+# A dropped connection or a restart ends it without that, unless told so.
+trap 'exit 1' HUP INT TERM
 docker compose cp "app:$path" "$dir/$name.part"
 [ -s "$dir/$name.part" ]
 # What the app made and checked is what must have arrived. The PC with the second copy checks against it too.
