@@ -23,9 +23,10 @@ export type BoardNews =
       comment?: Comment;
       commentGone?: string;
     }
-  | { kind: 'cardGone'; id: string }
-  /** Someone on the board came, went or chose another status. */
-  | { kind: 'person'; id: string; presence: Presence };
+  | { kind: 'cardGone'; id: string };
+
+/** By the id of the person. */
+export type Presences = Record<string, Presence>;
 
 export type ToBrowser =
   /** From here on every change on this board is told. `seq` is the same as in a GET of it that is up to date. */
@@ -33,6 +34,9 @@ export type ToBrowser =
   /** Deleted, or this person isn't on it. */
   | { kind: 'gone'; board: string }
   | { kind: 'news'; board: string; seq: number; news: BoardNews }
+  /** The status others see: of everyone on the board after `ready`, then of each one that changes. It is no
+   *  change of the board, and has no `seq`. */
+  | { kind: 'presence'; board: string; people: Presences }
   /** This person's notifications, invites or boards changed. */
   | { kind: 'you' }
   /** Once it is let in, then every 25 seconds: a browser that hears nothing for longer has lost the connection. */

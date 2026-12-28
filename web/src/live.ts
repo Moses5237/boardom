@@ -1,6 +1,6 @@
 import type { Session } from '../../shared/src/api.ts';
 import { CLOSED, HERE_MS } from '../../shared/src/live.ts';
-import type { BoardNews, ToBrowser, ToServer } from '../../shared/src/live.ts';
+import type { BoardNews, Presences, ToBrowser, ToServer } from '../../shared/src/live.ts';
 
 /** What it uses of a WebSocket. */
 export interface Socket {
@@ -17,6 +17,7 @@ export interface BoardListener {
   /** Nothing is told any more, until it is ready again. */
   lost: () => void;
   news: (news: BoardNews, seq: number) => void;
+  presence: (people: Presences) => void;
   gone: () => void;
 }
 
@@ -236,6 +237,7 @@ export class LiveLink {
     const { listener } = this.board;
     if (message.kind === 'ready') listener.ready(message.seq);
     else if (message.kind === 'gone') listener.gone();
+    else if (message.kind === 'presence') listener.presence(message.people);
     // Anything else is from a newer server.
     else if (isNews(message)) listener.news(message.news, message.seq);
   }

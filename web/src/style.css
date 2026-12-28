@@ -328,6 +328,7 @@ main > nav {
 }
 
 .avatar {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -341,18 +342,14 @@ main > nav {
   font-weight: 700;
 }
 
-.avatar {
-  position: relative;
-}
-
 /* Told apart by shape as well: full, a ring, a bar. */
 .presence {
   position: absolute;
-  right: -0.125rem;
-  bottom: -0.125rem;
+  inset-inline-end: -0.1875rem;
+  bottom: -0.1875rem;
   box-sizing: border-box;
-  width: 0.75rem;
-  height: 0.75rem;
+  width: 0.875rem;
+  height: 0.875rem;
   border: 2px solid var(--panel);
   border-radius: 50%;
 }
@@ -371,8 +368,7 @@ main > nav {
 
 /* The next face lies over the right side. */
 .faces .presence {
-  right: auto;
-  left: -0.25rem;
+  inset-inline: -0.25rem auto;
   bottom: -0.25rem;
 }
 

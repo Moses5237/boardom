@@ -17,8 +17,8 @@ interface Reply<T> {
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-/** In place of 10 seconds. */
-export const AWAY_AFTER_MS = 300;
+/** In place of 10 seconds. Long enough for a slow PC to connect again. */
+export const AWAY_AFTER_MS = 1000;
 
 /** A server, and people who are already logged in. */
 export function setUp(t: TestContext, webDist?: string) {

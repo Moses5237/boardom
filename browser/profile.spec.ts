@@ -143,11 +143,58 @@ test('another tab follows, and the last status picked is the one kept', async ({
   await pickAny(page);
   await expect.poll(() => widths(other)).toEqual([256, 256]);
   const mine = field(page, 'Status');
-  for (const pick of ['Busy', 'Away', 'Online', 'Busy']) await mine.selectOption(pick);
+  const sent: unknown[] = [];
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/account/presence', async (route) => {
+    sent.push(route.request().postDataJSON());
+    await held;
+    await route.continue();
+  });
+  await mine.selectOption('Busy');
+  await expect.poll(() => sent.length).toBe(1);
+  for (const pick of ['Away', 'Online', 'Busy']) await mine.selectOption(pick);
+  // Each value it has from here on: it must not go through the ones before.
+  await mine.evaluate((select: HTMLSelectElement) => {
+    const seen = new Set<string>();
+    const look = () => {
+      seen.add(select.value);
+      document.body.dataset['seen'] = [...seen].join(' ');
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  answer();
   await expect(page.getByText('Status saved')).toBeVisible();
+  expect(sent).toEqual([{ presence: 'busy' }, { presence: 'busy' }]);
+  await expect(page.locator('body')).toHaveAttribute('data-seen', 'busy');
   await expect(field(other, 'Status')).toHaveValue('busy');
   await page.reload();
   await expect(mine).toHaveValue('busy');
+});
+
+test('an answer that comes late does not bring back an older status', async ({ page, context }) => {
+  await page.goto(`${server.origin}/account`);
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/account`);
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let asked = 0;
+  await page.route('**/api/account', async (route) => {
+    const isFirst = ++asked === 1;
+    const response = await route.fetch();
+    if (isFirst) await held;
+    await route.fulfill({ response });
+  });
+  await field(other, 'Status').selectOption('Busy');
+  await expect.poll(() => asked).toBe(1);
+  await field(other, 'Status').selectOption('Away');
+  await expect(field(page, 'Status')).toHaveValue('away');
+  const late = page.waitForResponse('**/api/account');
+  answer();
+  await (await late).finished();
+  await page.waitForTimeout(300);
+  await expect(field(page, 'Status')).toHaveValue('away');
 });
 
 test('a status that could not be saved goes back, and says why', async ({ page }) => {

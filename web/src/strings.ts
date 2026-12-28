@@ -64,7 +64,7 @@ export const strings = {
   pictureRemoved: 'Picture removed',
   badPicture: 'Couldn’t read that picture. Choose a JPEG or PNG.',
   presences: { online: 'Online', away: 'Away', busy: 'Busy' },
-  presenceHint: 'Away while Boardom is closed',
+  presenceHint: 'Others see Away while Boardom is closed',
   statusSaved: 'Status saved',
   changePassword: 'Change password',
   changeNote: 'Logs out your other devices',

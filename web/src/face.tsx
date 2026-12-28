@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Named, Profile } from '../../shared/src/api.ts';
 import { initials } from './initials.ts';
 import { link } from './live-link.ts';
+import { strings } from './strings.ts';
 import { tintOf } from './tint.ts';
 
 type FaceProps = Named & Partial<Profile> & { /** Their own, in Boardom's blue. */ plain?: boolean };
@@ -31,7 +32,7 @@ export function Face({ id, name, picture, presence, plain = false }: FaceProps) 
       ) : (
         initials(name)
       )}
-      {presence && <i className={`presence ${presence}`} />}
+      {presence && <i className={`presence ${presence}`} title={strings.presences[presence]} />}
     </span>
   );
 }

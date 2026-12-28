@@ -6,15 +6,11 @@ import type { BoardNews, ToBrowser } from '../../shared/src/live.ts';
 import { boardsOf, roleOn } from './boards.ts';
 import type { Db } from './db.ts';
 import { readAccess } from './sessions.ts';
-import { asSeen, readHead, readLists, readPlacedCard } from './views.ts';
+import { asSeen, readHead, readLists, readPlacedCard, readPresences } from './views.ts';
 
 /** What changed on a board. The news about it is read from the database. */
 export type Changed =
-  | 'head'
-  | 'lists'
-  | { card: string; details?: true; comment?: Comment; commentGone?: string }
-  | { cardGone: string }
-  | { person: string };
+  'head' | 'lists' | { card: string; details?: true; comment?: Comment; commentGone?: string } | { cardGone: string };
 
 /** How long a new connection has to say who it is. */
 const SIGN_IN_MS = 5000;
@@ -81,13 +77,38 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
     return who !== null && readAccess(db, secret, who.token, now())?.user.id === who.userId;
   }
 
-  /** Someone came or went: their boards say so. */
+  /** Someone came, went or chose another status. Each page is asked once whether it may know, not once a board. */
   function tellPresence(userId: string): void {
     try {
-      for (const board of boardsOf(db, userId)) change(board, { person: userId });
+      const found = db.prepare('SELECT id, presence FROM users WHERE id = ?').get(userId) as
+        { id: string; presence: Presence } | undefined;
+      if (!found) return;
+      const people = { [userId]: asSeen(isHere)(found).presence };
+      const boards = new Set(boardsOf(db, userId));
+      for (const client of [...clients]) {
+        const { board } = client;
+        if (board && boards.has(board) && roleOf(client, board)) send(client, { kind: 'presence', board, people });
+      }
     } catch (err) {
       log.error({ err }, 'live: who is there was not told');
     }
+  }
+
+  /** Nobody is told anything of someone who chose Away: not even that there was something to tell. */
+  function cameOrWent(userId: string): void {
+    try {
+      const chosen = db.prepare('SELECT presence FROM users WHERE id = ?').get(userId);
+      if (chosen?.['presence'] === 'away') return;
+    } catch (err) {
+      log.error({ err }, 'live: who is there was not read');
+      return;
+    }
+    tellPresence(userId);
+  }
+
+  /** Someone chose another status. With Boardom closed, others go on seeing Away. */
+  function tellChoice(userId: string): void {
+    if (isHere(userId)) tellPresence(userId);
   }
 
   function came(userId: string): void {
@@ -95,7 +116,7 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
     if (leaving) clearTimeout(leaving);
     const isNew = !here.has(userId);
     here.set(userId, null);
-    if (isNew) tellPresence(userId);
+    if (isNew) cameOrWent(userId);
   }
 
   /** A connection ended, for whatever reason. */
@@ -105,7 +126,7 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
     if ([...clients].some((c) => c.who?.userId === userId)) return;
     const timer = setTimeout(() => {
       here.delete(userId);
-      tellPresence(userId);
+      cameOrWent(userId);
     }, awayAfterMs);
     timer.unref();
     here.set(userId, timer);
@@ -134,12 +155,6 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
     if (changed === 'head') return { kind: 'head', ...readHead(db, boardId, isHere), role: 'viewer' };
     if (changed === 'lists') return { kind: 'lists', lists: readLists(db, boardId) };
     if ('cardGone' in changed) return { kind: 'cardGone', id: changed.cardGone };
-    if ('person' in changed) {
-      const { person: id } = changed;
-      const chosen = db.prepare('SELECT id, presence FROM users WHERE id = ?').get(id) as
-        { id: string; presence: Presence } | undefined;
-      return chosen ? { kind: 'person', ...asSeen(isHere)(chosen) } : null;
-    }
     const { card: id, ...more } = changed;
     const placed = readPlacedCard(db, id);
     return placed && { kind: 'card', ...placed, ...more };
@@ -147,12 +162,9 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
 
   /** Tells everyone who has the board open. Call it once the change is committed, before anything else runs. */
   function tell(reply: FastifyReply, boardId: string, changed: Changed): void {
-    reply.header(SEQ_HEADER, change(boardId, changed));
-  }
-
-  function change(boardId: string, changed: Changed): number {
     const seq = ++last;
     seqs.set(boardId, seq);
+    reply.header(SEQ_HEADER, seq);
     const watching = [...clients].filter((c) => c.board === boardId);
     try {
       const readers = watching.flatMap((client) => {
@@ -160,7 +172,7 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
         return role ? [{ client, role }] : [];
       });
       const news = readers.length ? read(boardId, changed) : null;
-      if (!news) return seq;
+      if (!news) return;
       for (const { client, role } of readers) {
         send(client, { kind: 'news', board: boardId, seq, news: news.kind === 'head' ? { ...news, role } : news });
       }
@@ -169,7 +181,6 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
       log.error({ err }, 'live: a change was not told');
       for (const { socket } of watching) socket.terminate();
     }
-    return seq;
   }
 
   /** For a change that was saved before, when its answer was lost: the board as it is now has it. */
@@ -239,7 +250,10 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
     else if (!client.who) drop(client, CLOSED.signedOut);
     else if (typeof board === 'string') {
       client.board = board;
-      if (roleOf(client, board)) send(client, { kind: 'ready', board, seq: seqOf(board) });
+      if (roleOf(client, board)) {
+        send(client, { kind: 'ready', board, seq: seqOf(board) });
+        send(client, { kind: 'presence', board, people: readPresences(db, board, isHere) });
+      }
     } else if (board === null) client.board = null;
     // Anything else is from a newer web app.
   }
@@ -281,5 +295,5 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
     for (const socket of sockets) socket.close(1001);
   }
 
-  return { connect, tell, already, tellPeople, sweep, seqOf, isHere, close };
+  return { connect, tell, already, tellPeople, tellChoice, sweep, seqOf, isHere, close };
 }

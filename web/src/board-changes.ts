@@ -1,6 +1,6 @@
 import type * as api from '../../shared/src/api.ts';
-import type { CardDetails, ChecklistItem, Description, Label, Place } from '../../shared/src/api.ts';
-import type { BoardNews } from '../../shared/src/live.ts';
+import type { CardDetails, ChecklistItem, Description, Label, Place, Person } from '../../shared/src/api.ts';
+import type { BoardNews, Presences } from '../../shared/src/live.ts';
 
 /** A card, with its details once it has been opened. */
 export type Card = api.Card & { details?: CardDetails };
@@ -126,13 +126,16 @@ export function placeAt(items: Item[], id: string, index: number): Place {
   return { prev: others[index - 1]?.id ?? null, next: others[index]?.id ?? null };
 }
 
+/** The same board when nobody's status is another. */
+export function withPresences(board: Board, people: Presences): Board {
+  const isNew = ({ id, presence }: Person) => (people[id] ?? presence) !== presence;
+  if (!board.members.some(isNew)) return board;
+  return { ...board, members: board.members.map((m) => ({ ...m, presence: people[m.id] ?? m.presence })) };
+}
+
 /** What someone changed, as the server tells it: how the thing is now. `open` is the card on screen. */
 export function applyNews(board: Board, news: BoardNews, open: string | null = null): Board {
   if (news.kind === 'cardGone') return removeCard(board, news.id);
-  if (news.kind === 'person') {
-    const { id, presence } = news;
-    return { ...board, members: board.members.map((m) => (m.id === id ? { ...m, presence } : m)) };
-  }
   if (news.kind === 'lists') {
     const cardsOf = new Map(board.lists.map((l) => [l.id, l.cards]));
     return { ...board, lists: news.lists.map((l) => ({ ...l, cards: cardsOf.get(l.id) ?? [] })) };

@@ -60,10 +60,12 @@ async function listening(t: TestContext, webDist?: string) {
       },
       closed: () => until(() => code),
       isClosed: () => code !== 0,
-      told: () => heard.flatMap((m) => (m.kind === 'news' ? [m] : [])),
-      /** But who came and went, which has its own tests. */
-      news: () => heard.flatMap((m) => (m.kind === 'news' && m.news.kind !== 'person' ? [m] : [])),
-      people: () => heard.flatMap((m) => (m.kind === 'news' && m.news.kind === 'person' ? [m] : [])),
+      news: () => heard.flatMap((m) => (m.kind === 'news' ? [m] : [])),
+      /** The statuses that were told of someone, after those that come with the board. */
+      statuses: (id: string) => {
+        const told = heard.flatMap((m) => (m.kind === 'presence' ? [m.people] : []));
+        return told.slice(1).flatMap((people) => people[id] ?? []);
+      },
     };
   }
 
@@ -94,8 +96,6 @@ test('who only hears the news has the same board as who reads it, after any chan
   const board = await ada.make('boards', 'Home');
   join(board, bob.id, 'viewer');
   const page = await watch(bob, board);
-  // Or she would be away whatever she picks.
-  await watch(ada, board);
   let mirror = await bob.board(board);
   let details = 0;
 
@@ -140,7 +140,6 @@ test('who only hears the news has the same board as who reads it, after any chan
         moveItem: () => send('POST', `items/${item.id}/move`, place(items().map((i) => i.id))),
         deleteItem: () => send('DELETE', `items/${item.id}`),
       }),
-      setPresence: () => send('PUT', 'account/presence', { presence: pick(['online', 'away', 'busy']) }),
       addLabel: () => send('POST', `boards/${board}/labels`, { id: randomUUID(), name: 'l', colour: 'blue' }),
       ...(label && {
         putLabel: () => send('PUT', `cards/${card?.id}/labels/${label.id}`),
@@ -165,8 +164,8 @@ test('who only hears the news has the same board as who reads it, after any chan
     done.add(name);
     await step();
     const want = await bob.board(board);
-    await page.until(() => page.told().at(-1)?.seq === want.seq || want.seq === now.seq);
-    for (const { news, seq } of page.told()) {
+    await page.until(() => page.news().at(-1)?.seq === want.seq || want.seq === now.seq);
+    for (const { news, seq } of page.news()) {
       mirror = { ...applyNews(mirror, news), seq };
       if (news.kind === 'card' && news.details) details++;
     }
@@ -175,7 +174,7 @@ test('who only hears the news has the same board as who reads it, after any chan
     assert.deepEqual(tidy(mirror), tidy(want), `after ${name}, step ${i}`);
     db.exec('DELETE FROM rate_limits');
   }
-  assert.equal(done.size, 27, [...done].join(' '));
+  assert.equal(done.size, 26, [...done].join(' '));
   assert.ok(details > 20, 'what is on a card was told too');
 });
 
@@ -543,43 +542,85 @@ test('a change that could not be kept is not answered as saved, nor told', async
   assert.deepEqual(page.news(), []);
 });
 
+/** Someone's tab, on no board. */
+async function openTab({ connect }: Awaited<ReturnType<typeof listening>>, who: Person) {
+  const tab = connect();
+  await tab.open();
+  tab.say({ token: who.token });
+  await tab.until(() => tab.heard.length);
+  return tab;
+}
+/** Longer than it takes for someone to be away. */
+const aWhile = () => new Promise((resolve) => setTimeout(resolve, 1.5 * AWAY_AFTER_MS));
+
 test('who has Boardom open, and their status, is told on each of their boards and nowhere else', async (t) => {
-  const { person, join, connect, watch } = await listening(t);
+  const all = await listening(t);
+  const { person, join, watch } = all;
   const [ada, bob] = [person('ada'), person('bob')];
   const [shared, own] = [await ada.make('boards', 'Shared'), await bob.make('boards', 'Bob’s')];
   join(shared, bob.id, 'viewer');
   const [page, other] = [await watch(bob, shared), await watch(bob, own)];
-  const told = () => page.people().flatMap(({ news }) => (news.kind === 'person' && news.id === ada.id ? [news] : []));
+  const told = () => page.statuses(ada.id);
   const seen = async () => (await bob.board(shared)).members.find((m) => m.id === ada.id)?.presence;
   assert.equal(await seen(), 'away');
+  const { seq } = await bob.board(shared);
 
-  const open = async () => {
-    const tab = connect();
-    await tab.open();
-    tab.say({ token: ada.token });
-    await tab.until(() => tab.heard.length);
-    return tab;
-  };
-  const [first, second] = [await open(), await open()];
-  await page.until(() => told().at(-1)?.presence === 'online');
-  assert.equal(told().length, 1, 'once, for two tabs');
+  const [first, second] = [await openTab(all, ada), await openTab(all, ada)];
+  await page.until(() => told().length);
   await ada.send('PUT', 'account/presence', { presence: 'busy' });
-  await page.until(() => told().at(-1)?.presence === 'busy');
+  await page.until(() => told().at(-1) === 'busy');
+  assert.deepEqual(told(), ['online', 'busy'], 'once, for two tabs');
   assert.equal(await seen(), 'busy');
+  const late = await watch(bob, shared);
+  await late.until(() => late.heard.some((m) => m.kind === 'presence'));
+  assert.deepEqual(
+    late.heard.find((m) => m.kind === 'presence'),
+    { kind: 'presence', board: shared, people: { [ada.id]: 'busy', [bob.id]: 'online' } },
+  );
 
   // One tab closed, or the last one for a moment, is not away.
   first.socket.close();
   second.socket.close();
   await second.closed();
-  const again = await open();
-  await new Promise((resolve) => setTimeout(resolve, 2 * AWAY_AFTER_MS));
-  assert.equal(told().length, 2);
+  const again = await openTab(all, ada);
+  await aWhile();
+  assert.deepEqual(told(), ['online', 'busy']);
   assert.equal(await seen(), 'busy');
   again.socket.close();
-  await page.until(() => told().at(-1)?.presence === 'away');
+  await page.until(() => told().at(-1) === 'away');
   assert.equal(await seen(), 'away');
-  assert.equal(told().length, 3);
-  assert.equal(other.people().filter(({ news }) => news.kind === 'person' && news.id === ada.id).length, 0);
+  assert.deepEqual(told(), ['online', 'busy', 'away']);
+  assert.deepEqual(other.statuses(ada.id), []);
+  assert.equal((await bob.board(shared)).seq, seq, 'the board itself did not change');
+});
+
+test('someone who chose Away comes and goes without a sign', async (t) => {
+  const all = await listening(t);
+  const { person, join, watch } = all;
+  const [ada, bob] = [person('ada'), person('bob')];
+  const board = await ada.make('boards', 'Home');
+  join(board, bob.id, 'viewer');
+  const page = await watch(bob, board);
+  await page.until(() => page.heard.some((m) => m.kind === 'presence'));
+  const before = await bob.board(board);
+  const heard = page.heard.length;
+  // With Boardom closed a choice changes nothing for others.
+  await ada.send('PUT', 'account/presence', { presence: 'busy' });
+  await ada.send('PUT', 'account/presence', { presence: 'away' });
+  const tab = await openTab(all, ada);
+  assert.deepEqual(await bob.board(board), before);
+  tab.socket.close();
+  await tab.closed();
+  await aWhile();
+  assert.deepEqual(await bob.board(board), before);
+  // Whatever was sent is here once this is.
+  await ada.send('PATCH', `boards/${board}`, { title: 'Last' });
+  await page.until(() => page.news().length);
+  const since = page.heard.slice(heard).filter((m) => m.kind !== 'here' && m.kind !== 'you');
+  assert.deepEqual(
+    since.map((m) => m.kind),
+    ['news'],
+  );
 });
 
 test('logging out is leaving too', async (t) => {
@@ -589,11 +630,7 @@ test('logging out is leaving too', async (t) => {
   join(board, bob.id, 'viewer');
   const page = await watch(bob, board);
   await watch(ada, board);
-  const last = () => page.people().at(-1)?.news;
-  await page.until(() => last()?.kind === 'person');
+  await page.until(() => page.statuses(ada.id).at(-1) === 'online');
   await ada.send('POST', 'auth/logout-all');
-  await page.until(() => {
-    const news = last();
-    return news?.kind === 'person' && news.id === ada.id && news.presence === 'away';
-  });
+  await page.until(() => page.statuses(ada.id).at(-1) === 'away');
 });

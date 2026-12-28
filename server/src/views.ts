@@ -1,4 +1,5 @@
 import type { Board, Card, Label, Presence } from '../../shared/src/api.ts';
+import type { Presences } from '../../shared/src/live.ts';
 import type { Db } from './db.ts';
 
 // What a board looks like to the web app, whole or in parts.
@@ -53,6 +54,14 @@ export const asSeen =
   (isHere: IsHere) =>
   <T extends { id: string; presence: Presence }>(person: T): T =>
     isHere(person.id) ? person : { ...person, presence: 'away' };
+
+/** The status others see of everyone on a board. */
+export function readPresences(db: Db, boardId: string, isHere: IsHere): Presences {
+  const all = db
+    .prepare('SELECT u.id, u.presence FROM board_members m JOIN users u ON u.id = m.user_id WHERE m.board_id = ?')
+    .all(boardId) as { id: string; presence: Presence }[];
+  return Object.fromEntries(all.map(asSeen(isHere)).map(({ id, presence }) => [id, presence]));
+}
 
 /** All of a board but its lists and what the person asking may do. */
 export function readHead(db: Db, boardId: string, isHere: IsHere): Pick<Board, 'title' | 'members' | 'labels'> {

@@ -8,7 +8,6 @@ import { tx } from '../db.ts';
 import { refuseFor, Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
 import { cleanJpeg } from '../jpeg.ts';
-import type { Changed } from '../live.ts';
 import { HOUR, overLimit } from '../limits.ts';
 import type { Limit } from '../limits.ts';
 import { byId, done, object } from './common.ts';
@@ -29,8 +28,8 @@ export function profileRoutes(app: FastifyInstance, ctx: Ctx): void {
   };
 
   /** Everyone on their boards has them on the page, and so have their own other tabs and devices. */
-  function tellAll(reply: FastifyReply, userId: string, changed: Changed = 'head'): void {
-    for (const id of boardsOf(db, userId)) live.tell(reply, id, changed);
+  function tellAll(reply: FastifyReply, userId: string): void {
+    for (const id of boardsOf(db, userId)) live.tell(reply, id, 'head');
     live.tellPeople([userId]);
   }
 
@@ -47,11 +46,18 @@ export function profileRoutes(app: FastifyInstance, ctx: Ctx): void {
           limitChanges(user.id);
           db.prepare('UPDATE users SET presence = ? WHERE id = ?').run(presence, user.id);
         });
-        tellAll(reply, user.id, { person: user.id });
+        live.tellChoice(user.id);
+        // Their own other tabs and devices.
+        live.tellPeople([user.id]);
       }
       return done(reply);
     },
   );
+
+  // The status was a line of text until 2026-12-28. For pages that were open then.
+  app.put('/api/account/about', () => {
+    throw new Refusal(410, 'status_changed', 'Reload the page to choose a status.');
+  });
 
   // Of its own, so that only this address takes a picture.
   app.register((scope, _options, ready) => {

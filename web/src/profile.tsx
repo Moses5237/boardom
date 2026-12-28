@@ -112,9 +112,12 @@ function PresencePicker({ user }: { user: User }) {
   const [saved, setSaved] = useState(false);
   /** One after the other, so that the last one picked is the last one saved. */
   const last = useRef<Promise<void>>(Promise.resolve());
+  /** Counts them. Arrow keys pick each one they pass: those still waiting when there is a newer one are not sent. */
+  const picks = useRef(0);
   const id = useId();
 
-  async function save(wanted: PresenceRequest): Promise<void> {
+  async function save(wanted: PresenceRequest, mine: number): Promise<void> {
+    if (mine !== picks.current) return;
     let why = '';
     try {
       await call('PUT', 'account/presence', wanted, user.id);
@@ -122,11 +125,15 @@ function PresencePicker({ user }: { user: User }) {
     } catch (err) {
       why = err instanceof CallError ? err.message : strings.unexpected;
       // The answer may have been lost, and the change made.
-      if (err instanceof CallError && err.code === 'offline') await readUser(user.id);
+      if (err instanceof CallError && err.code === 'offline') {
+        const now = await readUser(user.id);
+        if (now?.presence === wanted.presence) why = '';
+      }
     }
+    if (mine !== picks.current) return;
     setProblem(why);
     setSaved(!why);
-    setPicked((now) => (now === wanted.presence ? null : now));
+    setPicked(null);
   }
 
   return (
@@ -141,7 +148,9 @@ function PresencePicker({ user }: { user: User }) {
           if (!presence) return;
           setPicked(presence);
           setSaved(false);
-          last.current = last.current.then(() => save({ presence }));
+          setProblem('');
+          const mine = ++picks.current;
+          last.current = last.current.then(() => save({ presence }, mine));
         }}
       >
         {PRESENCES.map((p) => (

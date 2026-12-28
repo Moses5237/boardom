@@ -1,6 +1,6 @@
 import type { CardDetails, Description } from '../../shared/src/api.ts';
-import type { BoardNews } from '../../shared/src/live.ts';
-import { applyNews, changeCard, changeDescription, findCard } from './board-changes.ts';
+import type { BoardNews, Presences } from '../../shared/src/live.ts';
+import { applyNews, changeCard, changeDescription, findCard, withPresences } from './board-changes.ts';
 import type { Board } from './board-changes.ts';
 import { CallError } from './call-error.ts';
 import type { Method } from './call-error.ts';
@@ -33,7 +33,7 @@ interface BoardState {
 }
 
 /** Another kind of news is from a newer server: the board is read instead. */
-const KINDS: Record<BoardNews['kind'], true> = { head: true, lists: true, card: true, cardGone: true, person: true };
+const KINDS: Record<BoardNews['kind'], true> = { head: true, lists: true, card: true, cardGone: true };
 
 /** Nothing is wrong with the change itself: it is kept, to be sent again. */
 const PASSING = new Set(['signed_out', 'offline', 'busy', 'too_many_tries', 'unexpected']);
@@ -73,6 +73,8 @@ export class BoardStore implements BoardListener {
   private told: { news: BoardNews; seq: number }[] = [];
   /** A board read before this one may miss something that was never told. */
   private needs = 0;
+  /** Statuses that were told, while they still are: newer than those of any read. */
+  private presences: Presences = {};
   private detailReads = 0;
   /** Of the open card, when they came before the board did. */
   private early: CardDetails | null = null;
@@ -116,8 +118,14 @@ export class BoardStore implements BoardListener {
     this.tellNews(null);
   };
 
+  readonly presence = (people: Presences) => {
+    this.presences = { ...this.presences, ...people };
+    this.show();
+  };
+
   readonly lost = () => {
     this.following = false;
+    this.presences = {};
   };
 
   readonly gone = () => {
@@ -131,6 +139,10 @@ export class BoardStore implements BoardListener {
       return;
     }
     if (this.reading) this.told.push({ news, seq });
+    // It has everyone's as they are now.
+    if (news.kind === 'head') {
+      this.presences = Object.fromEntries(news.members.map((m) => [m.id, m.presence]));
+    }
     if (this.saved && seq > this.saved.seq) {
       this.saved = { ...applyNews(this.saved, news, this.opened), seq };
       this.show();
@@ -161,6 +173,7 @@ export class BoardStore implements BoardListener {
   }
 
   private show(what: Partial<BoardState> = {}): void {
+    if (this.saved) this.saved = withPresences(this.saved, this.presences);
     const board = this.saved && this.waiting.reduce((b, change) => change.apply(b), this.saved);
     this.state = { ...this.state, ...what, board, unsaved: this.waiting.length };
     for (const changed of this.watchers) changed();

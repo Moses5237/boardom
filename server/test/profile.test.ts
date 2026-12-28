@@ -135,6 +135,9 @@ test('a status is one of three, and others see away while Boardom is closed', as
   // She has no page open; live.test.ts has the rest.
   assert.equal((await bob.board(board)).members.find((m) => m.id === ada.id)?.presence, 'away');
   for (const wrong of ['', 'gone', null, 1]) assert.equal(await set(wrong), 400);
+  // A page from before.
+  const old = await ada.send<{ error: string }>('PUT', 'account/about', { about: 'On holiday' });
+  assert.deepEqual([old.status, old.body.error], [410, 'status_changed']);
 });
 
 test('changes to a profile are limited each hour; the same status again is not one', async (t) => {

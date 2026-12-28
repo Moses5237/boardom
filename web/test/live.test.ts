@@ -56,6 +56,7 @@ function setUp(t: TestContext) {
   const told: string[] = [];
   const listener = {
     ready: (seq: number) => told.push(`ready ${seq}`),
+    presence: (people: object) => told.push(`presence ${Object.keys(people).join(' ')}`),
     lost: () => told.push('lost'),
     news: (_: unknown, seq: number) => told.push(`news ${seq}`),
     gone: () => told.push('gone'),

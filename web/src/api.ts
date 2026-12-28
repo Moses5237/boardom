@@ -79,12 +79,13 @@ export function changeUser(id: string, what: Partial<Profile>): void {
   if (session?.user.id === id) setSession({ ...session, user: { ...session.user, ...what } });
 }
 
-/** Reads them again: they may have changed something in another tab or on another device. */
-export async function readUser(id: string): Promise<void> {
+/** Reads them again: they may have changed something in another tab or on another device. Null when it can't. */
+export async function readUser(id: string): Promise<User | null> {
   const mine = ++reads;
   // When it can't be read, what is on the page stays.
   const user = await call<User>('GET', 'account', undefined, id).catch(() => null);
   if (user && mine === reads) changeUser(id, user);
+  return user;
 }
 
 /** Tells the other tabs who is logged in now, by id, so none keeps showing someone who has left. */

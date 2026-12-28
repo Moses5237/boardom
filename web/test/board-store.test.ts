@@ -1,3 +1,4 @@
+import type { Presence } from '../../shared/src/api.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BoardNews } from '../../shared/src/live.ts';
@@ -222,6 +223,32 @@ test('once it is live, a board is read again only if it missed something', async
   store.lost();
   store.ready(5);
   await (await next('GET boards/board')).answer({ ...aBoard(), seq: 5 });
+  assert.equal(asked.length, 0);
+});
+
+test('a status that was told is newer than that of a read, until the connection is lost', async () => {
+  const { store, asked, next } = setUp();
+  const ada = { id: 'ada', name: 'Ada', picture: null };
+  const read = async (presence: Presence) => {
+    void store.load();
+    await (await next('GET boards/board')).answer({ ...aBoard(), members: [{ ...ada, presence }] });
+  };
+  const shown = () => store.state.board?.members[0]?.presence;
+  await read('away');
+  store.ready(1);
+  store.presence({ ada: 'online' });
+  assert.equal(shown(), 'online');
+  const { board } = store.state;
+  store.presence({ ada: 'online' });
+  assert.equal(store.state.board?.members, board?.members, 'the same again is nothing new');
+  await read('away');
+  assert.equal(shown(), 'online');
+  store.news({ kind: 'head', title: 'Home', role: 'owner', labels: [], members: [{ ...ada, presence: 'busy' }] }, 2);
+  assert.equal(shown(), 'busy');
+  store.lost();
+  assert.equal(shown(), 'busy');
+  await read('away');
+  assert.equal(shown(), 'away');
   assert.equal(asked.length, 0);
 });
 
