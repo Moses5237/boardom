@@ -634,3 +634,43 @@ test('logging out is leaving too', async (t) => {
   await ada.send('POST', 'auth/logout-all');
   await page.until(() => page.statuses(ada.id).at(-1) === 'away');
 });
+
+test('choosing Away just after closing is told once; one whose session ended is not told', async (t) => {
+  const all = await listening(t);
+  const { person, join, watch, db } = all;
+  const [ada, bob, cid] = [person('ada'), person('bob'), person('cid')];
+  const board = await ada.make('boards', 'Home');
+  join(board, bob.id, 'viewer');
+  join(board, cid.id, 'viewer');
+  const [page, ended] = [await watch(bob, board), await watch(cid, board)];
+  const tab = await openTab(all, ada);
+  await page.until(() => page.statuses(ada.id).length);
+  await ended.until(() => ended.statuses(ada.id).length);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(cid.id);
+  tab.socket.close();
+  await tab.closed();
+  await ada.send('PUT', 'account/presence', { presence: 'away' });
+  await page.until(() => page.statuses(ada.id).at(-1) === 'away');
+  await ended.closed();
+  await aWhile();
+  assert.deepEqual(page.statuses(ada.id), ['online', 'away']);
+  assert.deepEqual(ended.statuses(ada.id), ['online']);
+});
+
+test('when a status could not be told, the pages connect again to hear it', async (t) => {
+  const all = await listening(t);
+  const { person, join, watch, db } = all;
+  const [ada, bob] = [person('ada'), person('bob')];
+  const board = await ada.make('boards', 'Home');
+  join(board, bob.id, 'viewer');
+  const page = await watch(bob, board);
+  await openTab(all, ada);
+  await page.until(() => page.statuses(ada.id).length);
+  const prepare = db.prepare.bind(db);
+  t.mock.method(db, 'prepare', (sql: string) => {
+    if (sql.startsWith('SELECT id, presence')) throw new Error('disk');
+    return prepare(sql);
+  });
+  assert.equal((await ada.send('PUT', 'account/presence', { presence: 'busy' })).status, 204);
+  await page.closed();
+});

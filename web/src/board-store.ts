@@ -120,7 +120,7 @@ export class BoardStore implements BoardListener {
 
   readonly presence = (people: Presences) => {
     this.presences = { ...this.presences, ...people };
-    this.show();
+    if (this.saved && withPresences(this.saved, this.presences) !== this.saved) this.show();
   };
 
   readonly lost = () => {

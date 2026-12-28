@@ -78,11 +78,12 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
   }
 
   /** Someone came, went or chose another status. Each page is asked once whether it may know, not once a board. */
-  function tellPresence(userId: string): void {
+  function tellPresence(userId: string, isChoice: boolean): void {
     try {
       const found = db.prepare('SELECT id, presence FROM users WHERE id = ?').get(userId) as
         { id: string; presence: Presence } | undefined;
-      if (!found) return;
+      // When someone who chose Away comes or goes nothing is sent: not even that there was something to tell.
+      if (!found || (found.presence === 'away' && !isChoice)) return;
       const people = { [userId]: asSeen(isHere)(found).presence };
       const boards = new Set(boardsOf(db, userId));
       for (const client of [...clients]) {
@@ -90,25 +91,15 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
         if (board && boards.has(board) && roleOf(client, board)) send(client, { kind: 'presence', board, people });
       }
     } catch (err) {
+      // Cut off, the browsers connect again and hear how everyone is now. Which of them it concerns may be unknown.
       log.error({ err }, 'live: who is there was not told');
+      for (const { board, socket } of clients) if (board) socket.terminate();
     }
-  }
-
-  /** Nobody is told anything of someone who chose Away: not even that there was something to tell. */
-  function cameOrWent(userId: string): void {
-    try {
-      const chosen = db.prepare('SELECT presence FROM users WHERE id = ?').get(userId);
-      if (chosen?.['presence'] === 'away') return;
-    } catch (err) {
-      log.error({ err }, 'live: who is there was not read');
-      return;
-    }
-    tellPresence(userId);
   }
 
   /** Someone chose another status. With Boardom closed, others go on seeing Away. */
   function tellChoice(userId: string): void {
-    if (isHere(userId)) tellPresence(userId);
+    if (isHere(userId)) tellPresence(userId, true);
   }
 
   function came(userId: string): void {
@@ -116,7 +107,7 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
     if (leaving) clearTimeout(leaving);
     const isNew = !here.has(userId);
     here.set(userId, null);
-    if (isNew) cameOrWent(userId);
+    if (isNew) tellPresence(userId, false);
   }
 
   /** A connection ended, for whatever reason. */
@@ -126,7 +117,7 @@ export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Op
     if ([...clients].some((c) => c.who?.userId === userId)) return;
     const timer = setTimeout(() => {
       here.delete(userId);
-      cameOrWent(userId);
+      tellPresence(userId, false);
     }, awayAfterMs);
     timer.unref();
     here.set(userId, timer);

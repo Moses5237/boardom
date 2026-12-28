@@ -77,7 +77,9 @@ test('it says who it is first, then which board, and passes on only what is abou
   socket.hear({ kind: 'ready', board: 'home', seq: 4 });
   socket.hear({ kind: 'news', board: 'other', seq: 5, news: { kind: 'cardGone', id: 'x' } });
   socket.hear({ kind: 'news', board: 'home', seq: 6, news: { kind: 'cardGone', id: 'x' } });
-  assert.deepEqual(told, ['ready 4', 'news 6']);
+  socket.hear({ kind: 'presence', board: 'other', people: { bob: 'busy' } });
+  socket.hear({ kind: 'presence', board: 'home', people: { ada: 'busy' } });
+  assert.deepEqual(told, ['ready 4', 'news 6', 'presence ada']);
   const leaveOld = link.follow('work', listener);
   leaveOld();
   assert.deepEqual(socket.said.slice(2), ['{"board":"work"}', '{"board":null}']);

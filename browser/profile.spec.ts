@@ -154,6 +154,9 @@ test('another tab follows, and the last status picked is the one kept', async ({
   await mine.selectOption('Busy');
   await expect.poll(() => sent.length).toBe(1);
   for (const pick of ['Away', 'Online', 'Busy']) await mine.selectOption(pick);
+  const asksBeforeClosing = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await asksBeforeClosing()).toBe(true);
   // Each value it has from here on: it must not go through the ones before.
   await mine.evaluate((select: HTMLSelectElement) => {
     const seen = new Set<string>();
@@ -167,6 +170,7 @@ test('another tab follows, and the last status picked is the one kept', async ({
   answer();
   await expect(page.getByText('Status saved')).toBeVisible();
   expect(sent).toEqual([{ presence: 'busy' }, { presence: 'busy' }]);
+  expect(await asksBeforeClosing()).toBe(false);
   await expect(page.locator('body')).toHaveAttribute('data-seen', 'busy');
   await expect(field(other, 'Status')).toHaveValue('busy');
   await page.reload();

@@ -238,9 +238,9 @@ test('a status that was told is newer than that of a read, until the connection 
   store.ready(1);
   store.presence({ ada: 'online' });
   assert.equal(shown(), 'online');
-  const { board } = store.state;
+  const { state } = store;
   store.presence({ ada: 'online' });
-  assert.equal(store.state.board?.members, board?.members, 'the same again is nothing new');
+  assert.equal(store.state, state, 'the same again is nothing new');
   await read('away');
   assert.equal(shown(), 'online');
   store.news({ kind: 'head', title: 'Home', role: 'owner', labels: [], members: [{ ...ada, presence: 'busy' }] }, 2);

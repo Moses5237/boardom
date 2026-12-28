@@ -104,6 +104,12 @@ export function Profile({ user }: { user: User }) {
   );
 }
 
+/** Statuses on their way to the server, also when the page they were picked on has gone. */
+let unsaved = 0;
+window.addEventListener('beforeunload', (e) => {
+  if (unsaved) e.preventDefault();
+});
+
 /** Saved as soon as it is picked. */
 function PresencePicker({ user }: { user: User }) {
   /** What was picked, until the server has it. */
@@ -150,7 +156,12 @@ function PresencePicker({ user }: { user: User }) {
           setSaved(false);
           setProblem('');
           const mine = ++picks.current;
-          last.current = last.current.then(() => save({ presence }, mine));
+          unsaved++;
+          last.current = last.current
+            .then(() => save({ presence }, mine))
+            .finally(() => {
+              unsaved--;
+            });
         }}
       >
         {PRESENCES.map((p) => (
