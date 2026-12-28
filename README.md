@@ -1,36 +1,68 @@
 # Boardom
 
-Team boards: lists of cards, each card with a status. TypeScript on Node 24, Fastify, SQLite, React.
+Boards for a team: lists of cards, and every card says whether it is **Waiting**, **Working** or **Done**.
 
-## Run it
+**Live at [boardom.purifone.cloud](https://boardom.purifone.cloud)**
+
+![A board called Summer fair with three lists of cards. Each card shows its status, labels, due date and who is on it.](docs/images/board.png)
+
+## What it does
+
+- **Boards, lists and cards.** Drag a card, or move it from its menu with the keyboard. Undo with Ctrl+Z.
+- **A status on every card**, changed without opening the card, and a progress bar for the board.
+- **Card details:** description, due date, colored labels and a checklist.
+- **Teams.** Invite people by email as owner, editor or viewer.
+- **People, comments and notifications.** Put people on a card, talk about it there, and see what is new under the bell.
+- **Nothing typed gets lost.** Changes show at once and are kept until the server has them, also when the connection drops.
+- **Light and dark**, on a computer or a phone.
+
+![An open card in the dark theme, with its description, checklist, status, members, due date and labels.](docs/images/card.png)
+
+## How it is built
+
+One Node process serves the API and the web app, and keeps everything in one SQLite file.
+
+| Part    | Made with                                                       |
+| ------- | --------------------------------------------------------------- |
+| Server  | Node 24, Fastify, SQLite (`node:sqlite`)                        |
+| Web app | React, Vite                                                     |
+| Tests   | Node's own test runner, Playwright in Chromium and Firefox, axe |
+| Running | Docker, behind Caddy                                            |
+
+All of it is TypeScript. Accounts are its own: scrypt for passwords, codes by email, and sessions that can be ended
+from any device. [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) says what it defends against and what it accepts.
+
+## Run it on your computer
+
+You need Node 24 or newer.
 
 ```sh
+git clone https://github.com/Moses5237/boardom.git
+cd boardom
 npm ci
-npm run dev:server   # http://127.0.0.1:8788
-npm run dev:web      # http://localhost:5174, passes /api to the server
 ```
 
+Then, in two terminals:
+
+```sh
+BOARDOM_SIGNUP=open npm run dev:server   # the API, on http://127.0.0.1:8788
+npm run dev:web                          # the web app, on http://localhost:5174
+```
+
+In PowerShell, the first is `$env:BOARDOM_SIGNUP='open'; npm run dev:server`.
+
+Open http://localhost:5174 and sign up. No mail is sent: the code is in the server's output.
 The database is `server/data/boardom.db`, made on first start.
 
 ## Check it
 
-```sh
-sh scripts/ci.sh
-```
+| Command                      |                                                                       |
+| ---------------------------- | --------------------------------------------------------------------- |
+| `sh scripts/ci.sh`           | Format, lint, types, tests, build and dependency audit                |
+| `sh scripts/browser-test.sh` | The web app against the real server, in Chromium and Firefox          |
+| `bash scripts/linux-test.sh` | From Windows: the tests on Linux through WSL, for the clean-stop test |
 
-Format, lint, types, tests, build and dependency audit, side by side. It names anything it could not run.
-
-```sh
-bash scripts/linux-test.sh
-```
-
-The tests on Linux through WSL, which the clean-stop test needs.
-
-```sh
-sh scripts/browser-test.sh
-```
-
-The web app against the real server, in Chromium and Firefox.
+The browser tests need their browsers once: `npx playwright install chromium firefox`.
 
 ## Settings
 
@@ -52,13 +84,24 @@ The web app against the real server, in Chromium and Firefox.
 | `BOARDOM_SMTP_TLS_NAME`                                           | the host                | The name on the mail server's certificate                                                 |
 | `BOARDOM_SMTP_USER`, `BOARDOM_SMTP_PASSWORD`, `BOARDOM_MAIL_FROM` | none                    | Required with a host                                                                      |
 
+To put it on a server, see [docs/DEPLOY.md](docs/DEPLOY.md). It describes our own, which shares its Caddy and mail
+server with another app.
+
 ## Where things are
 
-| Folder     |                                         |
-| ---------- | --------------------------------------- |
-| `server/`  | The API                                 |
-| `web/`     | The browser app                         |
-| `shared/`  | Types both use                          |
-| `browser/` | The browser tests                       |
-| `deploy/`  | The Caddy site file, backup and restore |
-| `docs/`    | Threat model, follow-ups                |
+| Folder     |                                                      |
+| ---------- | ---------------------------------------------------- |
+| `server/`  | The API                                              |
+| `web/`     | The browser app                                      |
+| `shared/`  | Types and limits both use                            |
+| `browser/` | The browser tests                                    |
+| `deploy/`  | The Caddy site file, backup, restore and warnings    |
+| `docs/`    | Design rules, threat model, deploying and follow-ups |
+
+## What is next
+
+Changes by others that show up without reloading, then the rest of [docs/FOLLOW-UPS.md](docs/FOLLOW-UPS.md).
+
+## Contact
+
+Questions, or a security problem to report: boardom@purifone.cloud
