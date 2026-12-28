@@ -14,12 +14,15 @@ export interface Site {
   signup: boolean;
 }
 
+export const PRESENCES = ['online', 'away', 'busy'] as const;
+export type Presence = (typeof PRESENCES)[number];
+
 /** What people see of each other. */
 export interface Profile {
   /** The id of their picture, for GET /api/pictures/:id. */
   picture: string | null;
-  /** Their status: a line about what they are doing. Often empty. */
-  about: string;
+  /** Their status. In a `User` it is what they chose; others see `away` while they don't have Boardom open. */
+  presence: Presence;
 }
 
 export interface User extends Profile {
@@ -83,9 +86,9 @@ export interface DeleteAccountRequest {
   current: string;
 }
 
-/** PUT /api/account/about */
-export interface AboutRequest {
-  about: string;
+/** PUT /api/account/presence */
+export interface PresenceRequest {
+  presence: Presence;
 }
 
 /** PUT /api/account/picture takes a JPEG; DELETE takes it away. */

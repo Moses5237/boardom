@@ -1,16 +1,20 @@
 import type { WebSocket } from '@fastify/websocket';
 import type { FastifyReply } from 'fastify';
-import type { Comment, Role } from '../../shared/src/api.ts';
+import type { Comment, Presence, Role } from '../../shared/src/api.ts';
 import { CLOSED, HERE_MS, SEQ_HEADER } from '../../shared/src/live.ts';
 import type { BoardNews, ToBrowser } from '../../shared/src/live.ts';
-import { roleOn } from './boards.ts';
+import { boardsOf, roleOn } from './boards.ts';
 import type { Db } from './db.ts';
 import { readAccess } from './sessions.ts';
-import { readHead, readLists, readPlacedCard } from './views.ts';
+import { asSeen, readHead, readLists, readPlacedCard } from './views.ts';
 
 /** What changed on a board. The news about it is read from the database. */
 export type Changed =
-  'head' | 'lists' | { card: string; details?: true; comment?: Comment; commentGone?: string } | { cardGone: string };
+  | 'head'
+  | 'lists'
+  | { card: string; details?: true; comment?: Comment; commentGone?: string }
+  | { cardGone: string }
+  | { person: string };
 
 /** How long a new connection has to say who it is. */
 const SIGN_IN_MS = 5000;
@@ -27,6 +31,8 @@ const MAX_MESSAGES = 100;
 const MAX_BUFFERED = 256 * 1024;
 /** How long closing one waits for the browser's answer: until then it still takes up memory. */
 export const CLOSE_MS = 1000;
+/** Someone is away this long after their last page closed: reloading one, or a short break, tells nobody anything. */
+const AWAY_AFTER_MS = 10_000;
 /** The largest message a browser may send. */
 export const MAX_MESSAGE = 4096;
 
@@ -45,14 +51,19 @@ interface Options {
   db: Db;
   secret: Buffer;
   now: () => number;
+  awayAfterMs?: number | undefined;
   log: { error: (what: object, message: string) => void };
 }
 
 export type Live = ReturnType<typeof liveOn>;
 
 /** The open connections. There is one server process, so all of them are here. */
-export function liveOn({ db, secret, now, log }: Options) {
+export function liveOn({ db, secret, now, awayAfterMs = AWAY_AFTER_MS, log }: Options) {
   const clients = new Set<Client>();
+  /** Who has Boardom open, or had it a moment ago; then with the timer that ends it. */
+  const here = new Map<string, NodeJS.Timeout | null>();
+  const isHere = (userId: string) => here.has(userId);
+  let stopping = false;
   /** Counts changes on all boards. It starts at the time, so after a restart it goes on higher. */
   let last = now();
   const started = last;
@@ -70,8 +81,38 @@ export function liveOn({ db, secret, now, log }: Options) {
     return who !== null && readAccess(db, secret, who.token, now())?.user.id === who.userId;
   }
 
+  /** Someone came or went: their boards say so. */
+  function tellPresence(userId: string): void {
+    try {
+      for (const board of boardsOf(db, userId)) change(board, { person: userId });
+    } catch (err) {
+      log.error({ err }, 'live: who is there was not told');
+    }
+  }
+
+  function came(userId: string): void {
+    const leaving = here.get(userId);
+    if (leaving) clearTimeout(leaving);
+    const isNew = !here.has(userId);
+    here.set(userId, null);
+    if (isNew) tellPresence(userId);
+  }
+
+  /** A connection ended, for whatever reason. */
+  function forget(client: Client): void {
+    if (!clients.delete(client) || !client.who || stopping) return;
+    const { userId } = client.who;
+    if ([...clients].some((c) => c.who?.userId === userId)) return;
+    const timer = setTimeout(() => {
+      here.delete(userId);
+      tellPresence(userId);
+    }, awayAfterMs);
+    timer.unref();
+    here.set(userId, timer);
+  }
+
   function drop(client: Client, code: number): void {
-    clients.delete(client);
+    forget(client);
     client.socket.close(code);
   }
 
@@ -90,9 +131,15 @@ export function liveOn({ db, secret, now, log }: Options) {
 
   function read(boardId: string, changed: Changed): BoardNews | null {
     // The role is each reader's own.
-    if (changed === 'head') return { kind: 'head', ...readHead(db, boardId), role: 'viewer' };
+    if (changed === 'head') return { kind: 'head', ...readHead(db, boardId, isHere), role: 'viewer' };
     if (changed === 'lists') return { kind: 'lists', lists: readLists(db, boardId) };
     if ('cardGone' in changed) return { kind: 'cardGone', id: changed.cardGone };
+    if ('person' in changed) {
+      const { person: id } = changed;
+      const chosen = db.prepare('SELECT id, presence FROM users WHERE id = ?').get(id) as
+        { id: string; presence: Presence } | undefined;
+      return chosen ? { kind: 'person', ...asSeen(isHere)(chosen) } : null;
+    }
     const { card: id, ...more } = changed;
     const placed = readPlacedCard(db, id);
     return placed && { kind: 'card', ...placed, ...more };
@@ -100,18 +147,20 @@ export function liveOn({ db, secret, now, log }: Options) {
 
   /** Tells everyone who has the board open. Call it once the change is committed, before anything else runs. */
   function tell(reply: FastifyReply, boardId: string, changed: Changed): void {
+    reply.header(SEQ_HEADER, change(boardId, changed));
+  }
+
+  function change(boardId: string, changed: Changed): number {
     const seq = ++last;
     seqs.set(boardId, seq);
-    reply.header(SEQ_HEADER, seq);
     const watching = [...clients].filter((c) => c.board === boardId);
     try {
       const readers = watching.flatMap((client) => {
         const role = roleOf(client, boardId);
         return role ? [{ client, role }] : [];
       });
-      if (!readers.length) return;
-      const news = read(boardId, changed);
-      if (!news) return;
+      const news = readers.length ? read(boardId, changed) : null;
+      if (!news) return seq;
       for (const { client, role } of readers) {
         send(client, { kind: 'news', board: boardId, seq, news: news.kind === 'head' ? { ...news, role } : news });
       }
@@ -120,6 +169,7 @@ export function liveOn({ db, secret, now, log }: Options) {
       log.error({ err }, 'live: a change was not told');
       for (const { socket } of watching) socket.terminate();
     }
+    return seq;
   }
 
   /** For a change that was saved before, when its answer was lost: the board as it is now has it. */
@@ -171,7 +221,9 @@ export function liveOn({ db, secret, now, log }: Options) {
     const isNew = !client.who;
     client.who = { userId, token };
     // Now it knows that it is let in.
-    if (isNew) send(client, { kind: 'here' });
+    if (!isNew) return;
+    send(client, { kind: 'here' });
+    came(userId);
   }
 
   function hear(client: Client, text: string): void {
@@ -207,7 +259,7 @@ export function liveOn({ db, secret, now, log }: Options) {
     socket.on('pong', () => (client.answered = true));
     socket.on('close', () => {
       clearTimeout(timer);
-      clients.delete(client);
+      forget(client);
     });
     socket.on('message', (data: Buffer) => {
       // What was still on its way when it was dropped.
@@ -224,8 +276,10 @@ export function liveOn({ db, secret, now, log }: Options) {
   /** For stopping the server: the browsers come back by themselves. */
   function close(sockets: Iterable<WebSocket>): void {
     clearInterval(heartbeat);
+    stopping = true;
+    for (const timer of here.values()) if (timer) clearTimeout(timer);
     for (const socket of sockets) socket.close(1001);
   }
 
-  return { connect, tell, already, tellPeople, sweep, seqOf, close };
+  return { connect, tell, already, tellPeople, sweep, seqOf, isHere, close };
 }

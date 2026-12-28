@@ -225,7 +225,7 @@ export function Comments({ store, cardId, members, canEdit, isOwner }: CommentsP
           <li key={c.id} data-comment={c.id}>
             <OneComment
               comment={c}
-              picture={members.find((m) => m.id === c.by?.id)?.picture ?? null}
+              writer={members.find((m) => m.id === c.by?.id)}
               canChange={canEdit && c.by?.id === userId}
               canDelete={canEdit && (isOwner || c.by?.id === userId)}
               problem={failed.id === c.id ? failed.text : ''}
@@ -296,7 +296,8 @@ export function Comments({ store, cardId, members, canEdit, isOwner }: CommentsP
 
 interface OneProps {
   comment: Comment;
-  picture: string | null;
+  /** When they are still on the board. */
+  writer: Person | undefined;
   canChange: boolean;
   canDelete: boolean;
   /** Why it could not be deleted. */
@@ -307,7 +308,7 @@ interface OneProps {
   children: ReactNode;
 }
 
-function OneComment({ comment, picture, canChange, canDelete, problem, onEdit, onDelete, children }: OneProps) {
+function OneComment({ comment, writer, canChange, canDelete, problem, onEdit, onDelete, children }: OneProps) {
   const { by, at, edited, text } = comment;
   const name = by?.name ?? strings.someone;
   const items: MenuItem[] = [];
@@ -317,7 +318,7 @@ function OneComment({ comment, picture, canChange, canDelete, problem, onEdit, o
     <>
       <div className="line">
         <div className="by">
-          <Face id={by?.id ?? ''} name={name} picture={picture} />
+          <Face id={by?.id ?? ''} name={name} {...writer} />
           <div>
             <strong>{name}</strong>{' '}
             <span className="hint">

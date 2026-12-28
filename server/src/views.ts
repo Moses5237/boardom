@@ -1,4 +1,4 @@
-import type { Board, Card, Label } from '../../shared/src/api.ts';
+import type { Board, Card, Label, Presence } from '../../shared/src/api.ts';
 import type { Db } from './db.ts';
 
 // What a board looks like to the web app, whole or in parts.
@@ -43,10 +43,19 @@ export function readPlacedCard(db: Db, id: string): { card: Card; listId: string
 }
 
 /** What people see of someone, from `users u`. */
-export const PERSON = 'u.id, u.name, u.about, (SELECT id FROM pictures WHERE user_id = u.id) AS picture';
+export const PERSON = 'u.id, u.name, u.presence, (SELECT id FROM pictures WHERE user_id = u.id) AS picture';
+
+/** Whether someone has Boardom open. */
+export type IsHere = (userId: string) => boolean;
+
+/** With the status that others see: nobody is online or busy with Boardom closed. */
+export const asSeen =
+  (isHere: IsHere) =>
+  <T extends { id: string; presence: Presence }>(person: T): T =>
+    isHere(person.id) ? person : { ...person, presence: 'away' };
 
 /** All of a board but its lists and what the person asking may do. */
-export function readHead(db: Db, boardId: string): Pick<Board, 'title' | 'members' | 'labels'> {
+export function readHead(db: Db, boardId: string, isHere: IsHere): Pick<Board, 'title' | 'members' | 'labels'> {
   const { title } = db.prepare('SELECT title FROM boards WHERE id = ?').get(boardId) as { title: string };
   const members = db.prepare(
     `SELECT ${PERSON} FROM board_members m JOIN users u ON u.id = m.user_id
@@ -55,7 +64,7 @@ export function readHead(db: Db, boardId: string): Pick<Board, 'title' | 'member
   const labels = db.prepare('SELECT id, name, colour FROM labels WHERE board_id = ? ORDER BY created_at, id');
   return {
     title,
-    members: members.all(boardId) as unknown as Board['members'],
+    members: (members.all(boardId) as unknown as Board['members']).map(asSeen(isHere)),
     labels: labels.all(boardId) as unknown as Label[],
   };
 }

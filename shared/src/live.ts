@@ -1,4 +1,4 @@
-import type { Card, Comment, Label, Person, Role } from './api.ts';
+import type { Card, Comment, Label, Person, Presence, Role } from './api.ts';
 
 // GET /api/live, a WebSocket. The browser says who it is, then which board is on screen; the server tells
 // what others change there. Everything is still saved through the API.
@@ -23,7 +23,9 @@ export type BoardNews =
       comment?: Comment;
       commentGone?: string;
     }
-  | { kind: 'cardGone'; id: string };
+  | { kind: 'cardGone'; id: string }
+  /** Someone on the board came, went or chose another status. */
+  | { kind: 'person'; id: string; presence: Presence };
 
 export type ToBrowser =
   /** From here on every change on this board is told. `seq` is the same as in a GET of it that is up to date. */

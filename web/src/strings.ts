@@ -63,9 +63,9 @@ export const strings = {
   pictureSaved: 'Picture saved',
   pictureRemoved: 'Picture removed',
   badPicture: 'Couldn’t read that picture. Choose a JPEG or PNG.',
-  aboutHint: 'For example: On holiday until Monday',
+  presences: { online: 'Online', away: 'Away', busy: 'Busy' },
+  presenceHint: 'Away while Boardom is closed',
   statusSaved: 'Status saved',
-  statusIs: (about: string) => `Status: ${about}`,
   changePassword: 'Change password',
   changeNote: 'Logs out your other devices',
   passwordSaved: 'Password changed',
@@ -80,7 +80,8 @@ export const strings = {
       title: 'What Boardom keeps',
       text: [
         'Your email address, your name and a scrambled form of your password that cannot be turned back into it.',
-        'Your picture and your status, if you add them. The picture is made small, and what the camera wrote in it, such as the place, is left out.',
+        'Your picture, if you add one. It is made small, and what the camera wrote in it, such as the place, is left out.',
+        'The status you choose: online, away or busy. When you open and close Boardom is not written down.',
         'What you put on your boards: titles, descriptions, dates, labels, checklists, status, comments and who is on a card.',
         'Your last 50 notifications, such as a comment on a card you are on.',
         'Who is on each board, and the email addresses you invite. An invite that is not answered is deleted after 14 days.',
@@ -90,7 +91,7 @@ export const strings = {
     {
       title: 'Who can see it',
       text: [
-        'Only you and the people on a board see it. They see your name, picture, status and comments, and the owners of the board also see your email address. When you invite someone, they see your name, your email address and the title of the board.',
+        'Only you and the people on a board see it. They see your name, picture, comments and status, which also says whether you have Boardom open, and the owners of the board also see your email address. When you invite someone, they see your name, your email address and the title of the board.',
         'A picture opens for anyone who is given its address. That address can’t be guessed, and stops working when you change or remove the picture.',
         'The people who run the server can reach the database when they repair it or restore a backup.',
         'Nothing is sold, used for advertising or shared, except as needed to send you email.',

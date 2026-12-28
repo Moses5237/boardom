@@ -180,8 +180,8 @@ test('only owners see addresses and invites', async (t) => {
   const seen = async (who: Person) => (await who.send<Members>('GET', `boards/${board}/members`)).body;
   assert.deepEqual(await seen(bob), {
     members: [
-      { id: ada.id, name: 'ada', about: '', picture: null, role: 'owner' },
-      { id: bob.id, name: 'bob', about: '', picture: null, role: 'editor' },
+      { id: ada.id, name: 'ada', presence: 'away', picture: null, role: 'owner' },
+      { id: bob.id, name: 'bob', presence: 'away', picture: null, role: 'editor' },
     ],
     invites: [],
   });

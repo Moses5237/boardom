@@ -13,7 +13,7 @@ import type { BoardNews, ToBrowser } from '../../shared/src/live.ts';
 import { applyNews } from '../../web/src/board-changes.ts';
 import { HOUR } from '../src/limits.ts';
 import { hashPassword } from '../src/passwords.ts';
-import { ORIGIN, setUp } from './people.ts';
+import { AWAY_AFTER_MS, ORIGIN, setUp } from './people.ts';
 import type { Person } from './people.ts';
 
 async function listening(t: TestContext, webDist?: string) {
@@ -60,7 +60,10 @@ async function listening(t: TestContext, webDist?: string) {
       },
       closed: () => until(() => code),
       isClosed: () => code !== 0,
-      news: () => heard.flatMap((m) => (m.kind === 'news' ? [m] : [])),
+      told: () => heard.flatMap((m) => (m.kind === 'news' ? [m] : [])),
+      /** But who came and went, which has its own tests. */
+      news: () => heard.flatMap((m) => (m.kind === 'news' && m.news.kind !== 'person' ? [m] : [])),
+      people: () => heard.flatMap((m) => (m.kind === 'news' && m.news.kind === 'person' ? [m] : [])),
     };
   }
 
@@ -90,8 +93,10 @@ test('who only hears the news has the same board as who reads it, after any chan
   const [ada, bob, cid] = [person('ada'), person('bob'), person('cid')];
   const board = await ada.make('boards', 'Home');
   join(board, bob.id, 'viewer');
-  let mirror = await bob.board(board);
   const page = await watch(bob, board);
+  // Or she would be away whatever she picks.
+  await watch(ada, board);
+  let mirror = await bob.board(board);
   let details = 0;
 
   // Not random from run to run: a failure can be repeated.
@@ -135,6 +140,7 @@ test('who only hears the news has the same board as who reads it, after any chan
         moveItem: () => send('POST', `items/${item.id}/move`, place(items().map((i) => i.id))),
         deleteItem: () => send('DELETE', `items/${item.id}`),
       }),
+      setPresence: () => send('PUT', 'account/presence', { presence: pick(['online', 'away', 'busy']) }),
       addLabel: () => send('POST', `boards/${board}/labels`, { id: randomUUID(), name: 'l', colour: 'blue' }),
       ...(label && {
         putLabel: () => send('PUT', `cards/${card?.id}/labels/${label.id}`),
@@ -159,8 +165,8 @@ test('who only hears the news has the same board as who reads it, after any chan
     done.add(name);
     await step();
     const want = await bob.board(board);
-    await page.until(() => page.news().at(-1)?.seq === want.seq || want.seq === now.seq);
-    for (const { news, seq } of page.news()) {
+    await page.until(() => page.told().at(-1)?.seq === want.seq || want.seq === now.seq);
+    for (const { news, seq } of page.told()) {
       mirror = { ...applyNews(mirror, news), seq };
       if (news.kind === 'card' && news.details) details++;
     }
@@ -169,7 +175,7 @@ test('who only hears the news has the same board as who reads it, after any chan
     assert.deepEqual(tidy(mirror), tidy(want), `after ${name}, step ${i}`);
     db.exec('DELETE FROM rate_limits');
   }
-  assert.equal(done.size, 26, [...done].join(' '));
+  assert.equal(done.size, 27, [...done].join(' '));
   assert.ok(details > 20, 'what is on a card was told too');
 });
 
@@ -537,15 +543,57 @@ test('a change that could not be kept is not answered as saved, nor told', async
   assert.deepEqual(page.news(), []);
 });
 
-test('a new status or picture is told on every board of that person, and nowhere else', async (t) => {
-  const { person, join, watch } = await listening(t);
+test('who has Boardom open, and their status, is told on each of their boards and nowhere else', async (t) => {
+  const { person, join, connect, watch } = await listening(t);
   const [ada, bob] = [person('ada'), person('bob')];
   const [shared, own] = [await ada.make('boards', 'Shared'), await bob.make('boards', 'Bob’s')];
   join(shared, bob.id, 'viewer');
   const [page, other] = [await watch(bob, shared), await watch(bob, own)];
-  await ada.send('PUT', 'account/about', { about: 'Away' });
-  const [told] = await page.until(() => page.news().length > 0 && page.news());
-  assert.ok(told?.news.kind === 'head');
-  assert.equal(told.news.members.find((m) => m.id === ada.id)?.about, 'Away');
-  assert.equal(other.news().length, 0);
+  const told = () => page.people().flatMap(({ news }) => (news.kind === 'person' && news.id === ada.id ? [news] : []));
+  const seen = async () => (await bob.board(shared)).members.find((m) => m.id === ada.id)?.presence;
+  assert.equal(await seen(), 'away');
+
+  const open = async () => {
+    const tab = connect();
+    await tab.open();
+    tab.say({ token: ada.token });
+    await tab.until(() => tab.heard.length);
+    return tab;
+  };
+  const [first, second] = [await open(), await open()];
+  await page.until(() => told().at(-1)?.presence === 'online');
+  assert.equal(told().length, 1, 'once, for two tabs');
+  await ada.send('PUT', 'account/presence', { presence: 'busy' });
+  await page.until(() => told().at(-1)?.presence === 'busy');
+  assert.equal(await seen(), 'busy');
+
+  // One tab closed, or the last one for a moment, is not away.
+  first.socket.close();
+  second.socket.close();
+  await second.closed();
+  const again = await open();
+  await new Promise((resolve) => setTimeout(resolve, 2 * AWAY_AFTER_MS));
+  assert.equal(told().length, 2);
+  assert.equal(await seen(), 'busy');
+  again.socket.close();
+  await page.until(() => told().at(-1)?.presence === 'away');
+  assert.equal(await seen(), 'away');
+  assert.equal(told().length, 3);
+  assert.equal(other.people().filter(({ news }) => news.kind === 'person' && news.id === ada.id).length, 0);
+});
+
+test('logging out is leaving too', async (t) => {
+  const { person, join, watch } = await listening(t);
+  const [ada, bob] = [person('ada'), person('bob')];
+  const board = await ada.make('boards', 'Home');
+  join(board, bob.id, 'viewer');
+  const page = await watch(bob, board);
+  await watch(ada, board);
+  const last = () => page.people().at(-1)?.news;
+  await page.until(() => last()?.kind === 'person');
+  await ada.send('POST', 'auth/logout-all');
+  await page.until(() => {
+    const news = last();
+    return news?.kind === 'person' && news.id === ada.id && news.presence === 'away';
+  });
 });

@@ -174,6 +174,11 @@ export const MIGRATIONS: readonly string[] = [
     data    BLOB NOT NULL
   ) STRICT;
   `,
+  // 7: the status is one of three, not a line of text
+  `
+  ALTER TABLE users DROP COLUMN about;
+  ALTER TABLE users ADD COLUMN presence TEXT NOT NULL DEFAULT 'online' CHECK (presence IN ('online', 'away', 'busy'));
+  `,
 ];
 
 /** How long a write waits for another process's write before it fails. */

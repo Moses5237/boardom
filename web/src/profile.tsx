@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react';
-import type { AboutRequest, PictureSaved, User } from '../../shared/src/api.ts';
-import { LIMITS } from '../../shared/src/limits.ts';
+import { useId, useRef, useState } from 'react';
+import { PRESENCES } from '../../shared/src/api.ts';
+import type { PictureSaved, Presence, PresenceRequest, User } from '../../shared/src/api.ts';
 import { call, changeUser, readUser } from './api.ts';
 import { CallError } from './call-error.ts';
 import { Face } from './face.tsx';
-import { Field, Form } from './form.tsx';
+import { useKeepFocus } from './focus.ts';
 import { squareJpeg } from './picture.ts';
 import { strings } from './strings.ts';
 
@@ -12,14 +12,11 @@ import { strings } from './strings.ts';
 export function Profile({ user }: { user: User }) {
   const file = useRef<HTMLInputElement>(null);
   const change = useRef<HTMLButtonElement>(null);
-  const remove = useRef<HTMLButtonElement>(null);
+  // The remove button goes: here, in another tab, or once a lost answer is made good.
+  useKeepFocus((was) => (was.matches('[data-remove]') ? change.current : null));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [note, setNote] = useState('');
-  const [saved, setSaved] = useState(false);
-  /** What is in the field, until it is saved. */
-  const [typed, setTyped] = useState<string | null>(null);
-  const about = typed ?? user.about;
   /** With this person's name on it: someone else may log in on another tab while a picture is made small. */
   const send = <T,>(method: 'PUT' | 'DELETE', path: string, body?: object) => call<T>(method, path, body, user.id);
   /** The answer may have been lost, and the change made. */
@@ -34,8 +31,6 @@ export function Profile({ user }: { user: User }) {
     setNote('');
     try {
       const picture = await act();
-      // The button that was pressed goes. Unless they went on elsewhere meanwhile.
-      if (picture === null && document.activeElement === remove.current) change.current?.focus();
       changeUser(user.id, { picture });
       setNote(done);
     } catch (err) {
@@ -83,7 +78,7 @@ export function Profile({ user }: { user: User }) {
         </button>
         {user.picture && (
           <button
-            ref={remove}
+            data-remove
             type="button"
             className="quiet"
             aria-disabled={busy}
@@ -104,37 +99,66 @@ export function Profile({ user }: { user: User }) {
       <p role="status" className="hint">
         {note}
       </p>
-      <Form
-        submit={strings.save}
-        onSubmit={async () => {
+      <PresencePicker user={user} />
+    </section>
+  );
+}
+
+/** Saved as soon as it is picked. */
+function PresencePicker({ user }: { user: User }) {
+  /** What was picked, until the server has it. */
+  const [picked, setPicked] = useState<Presence | null>(null);
+  const [problem, setProblem] = useState('');
+  const [saved, setSaved] = useState(false);
+  /** One after the other, so that the last one picked is the last one saved. */
+  const last = useRef<Promise<void>>(Promise.resolve());
+  const id = useId();
+
+  async function save(wanted: PresenceRequest): Promise<void> {
+    let why = '';
+    try {
+      await call('PUT', 'account/presence', wanted, user.id);
+      changeUser(user.id, wanted);
+    } catch (err) {
+      why = err instanceof CallError ? err.message : strings.unexpected;
+      // The answer may have been lost, and the change made.
+      if (err instanceof CallError && err.code === 'offline') await readUser(user.id);
+    }
+    setProblem(why);
+    setSaved(!why);
+    setPicked((now) => (now === wanted.presence ? null : now));
+  }
+
+  return (
+    <div className="field">
+      <label htmlFor={id}>{strings.statusTitle}</label>
+      <select
+        id={id}
+        aria-describedby={`${id}-hint`}
+        value={picked ?? user.presence}
+        onChange={(e) => {
+          const presence = PRESENCES.find((p) => p === e.target.value);
+          if (!presence) return;
+          setPicked(presence);
           setSaved(false);
-          const wanted: AboutRequest = { about: about.trim() };
-          await send('PUT', 'account/about', wanted).catch((err: unknown) => {
-            look(err);
-            throw err;
-          });
-          changeUser(user.id, wanted);
-          // Unless they typed on meanwhile.
-          setTyped((now) => (now === typed ? null : now));
-          setSaved(true);
+          last.current = last.current.then(() => save({ presence }));
         }}
       >
-        <Field
-          label={strings.statusTitle}
-          name="about"
-          required={false}
-          value={about}
-          autoComplete="off"
-          maxLength={LIMITS.about}
-          hint={strings.aboutHint}
-          onChange={(e) => {
-            setTyped(e.target.value);
-          }}
-        />
-      </Form>
+        {PRESENCES.map((p) => (
+          <option key={p} value={p}>
+            {strings.presences[p]}
+          </option>
+        ))}
+      </select>
+      <p id={`${id}-hint`} className="hint">
+        {strings.presenceHint}
+      </p>
+      <p role="alert" className="problem">
+        {problem}
+      </p>
       <p role="status" className="hint">
         {saved && strings.statusSaved}
       </p>
-    </section>
+    </div>
   );
 }

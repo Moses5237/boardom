@@ -69,16 +69,22 @@ export function setSession(next: Session | null, tell = true): void {
   if (tell && userId() !== before) tabs.postMessage(userId());
 }
 
+/** Counts the times the person was read or changed: only the newest is used. */
+let reads = 0;
+
 /** What this person has just changed about themselves. Someone else may have logged in meanwhile. */
 export function changeUser(id: string, what: Partial<Profile>): void {
+  // What is being read may be from before this.
+  reads++;
   if (session?.user.id === id) setSession({ ...session, user: { ...session.user, ...what } });
 }
 
 /** Reads them again: they may have changed something in another tab or on another device. */
 export async function readUser(id: string): Promise<void> {
+  const mine = ++reads;
   // When it can't be read, what is on the page stays.
   const user = await call<User>('GET', 'account', undefined, id).catch(() => null);
-  if (user) changeUser(id, user);
+  if (user && mine === reads) changeUser(id, user);
 }
 
 /** Tells the other tabs who is logged in now, by id, so none keeps showing someone who has left. */

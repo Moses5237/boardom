@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { Named, Person } from '../../shared/src/api.ts';
+import type { Named, Profile } from '../../shared/src/api.ts';
 import { initials } from './initials.ts';
 import { link } from './live-link.ts';
 import { tintOf } from './tint.ts';
 
-type FaceProps = Named & Partial<Pick<Person, 'picture'>> & { /** Their own, in Boardom's blue. */ plain?: boolean };
+type FaceProps = Named & Partial<Profile> & { /** Their own, in Boardom's blue. */ plain?: boolean };
 
-/** Someone's picture, or their initials when there is none. Their name is always beside it, so it isn't read out. */
-export function Face({ id, name, picture, plain = false }: FaceProps) {
+/** Someone's picture, or their initials when there is none, with a mark for their status. Not read out: their name
+ *  is always beside it. */
+export function Face({ id, name, picture, presence, plain = false }: FaceProps) {
   /** One that could not be shown: taken away since, or no connection. */
   const [broken, setBroken] = useState('');
   useEffect(() => {
@@ -30,6 +31,7 @@ export function Face({ id, name, picture, plain = false }: FaceProps) {
       ) : (
         initials(name)
       )}
+      {presence && <i className={`presence ${presence}`} />}
     </span>
   );
 }

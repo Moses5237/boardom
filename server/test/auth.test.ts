@@ -105,7 +105,7 @@ test('signing up takes the mailed code, and logs in', async (t) => {
   assert.equal(done.status, 200);
   assert.deepEqual(
     { ...done.body.user, id: '' },
-    { id: '', email: 'ada@example.org', name: 'Ada', about: '', picture: null },
+    { id: '', email: 'ada@example.org', name: 'Ada', presence: 'online', picture: null },
   );
   assert.ok(await b.signedIn());
   assert.equal((await b.post('auth/confirm', { id: sent.body.id, code })).body.error, 'bad_code', 'only once');

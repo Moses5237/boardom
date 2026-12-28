@@ -1,19 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { AboutRequest, PictureSaved, User } from '../../../shared/src/api.ts';
+import { PRESENCES } from '../../../shared/src/api.ts';
+import type { PictureSaved, PresenceRequest, User } from '../../../shared/src/api.ts';
 import { LIMITS } from '../../../shared/src/limits.ts';
-import { notFound } from '../boards.ts';
+import { boardsOf, notFound } from '../boards.ts';
 import { tx } from '../db.ts';
 import { refuseFor, Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
 import { cleanJpeg } from '../jpeg.ts';
+import type { Changed } from '../live.ts';
 import { HOUR, overLimit } from '../limits.ts';
 import type { Limit } from '../limits.ts';
-import { oneLine } from '../text.ts';
 import { byId, done, object } from './common.ts';
 import type { ById } from './common.ts';
 
-// What people show of themselves: a picture, and a line about what they are doing.
+// What people show of themselves: a picture, and whether they are there.
 
 /** Per person. Each change is told to everyone on their boards. */
 const CHANGES: Limit = { scope: 'profile', max: 30, windowMs: HOUR };
@@ -28,26 +29,25 @@ export function profileRoutes(app: FastifyInstance, ctx: Ctx): void {
   };
 
   /** Everyone on their boards has them on the page, and so have their own other tabs and devices. */
-  function tellAll(reply: FastifyReply, userId: string): void {
-    const boards = db.prepare('SELECT board_id AS id FROM board_members WHERE user_id = ?').all(userId);
-    for (const { id } of boards as { id: string }[]) live.tell(reply, id, 'head');
+  function tellAll(reply: FastifyReply, userId: string, changed: Changed = 'head'): void {
+    for (const id of boardsOf(db, userId)) live.tell(reply, id, changed);
     live.tellPeople([userId]);
   }
 
   app.get('/api/account', (req): User => signedIn(ctx, req).user);
 
-  app.put<{ Body: AboutRequest }>(
-    '/api/account/about',
-    { schema: { body: object({ about: { type: 'string', maxLength: LIMITS.about } }) } },
+  app.put<{ Body: PresenceRequest }>(
+    '/api/account/presence',
+    { schema: { body: object({ presence: { type: 'string', enum: PRESENCES } }) } },
     (req, reply) => {
       const { user } = signedIn(ctx, req);
-      const about = oneLine(req.body.about);
-      if (about !== user.about) {
+      const { presence } = req.body;
+      if (presence !== user.presence) {
         tx(db, () => {
           limitChanges(user.id);
-          db.prepare('UPDATE users SET about = ? WHERE id = ?').run(about, user.id);
+          db.prepare('UPDATE users SET presence = ? WHERE id = ?').run(presence, user.id);
         });
-        tellAll(reply, user.id);
+        tellAll(reply, user.id, { person: user.id });
       }
       return done(reply);
     },

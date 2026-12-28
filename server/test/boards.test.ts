@@ -291,7 +291,7 @@ test('every board route lets in only the roles it should; to a stranger the boar
     'POST /api/account/delete',
     // Their own, and pictures; tested in profile.test.ts.
     'GET /api/account',
-    'PUT /api/account/about',
+    'PUT /api/account/presence',
     'PUT /api/account/picture',
     'DELETE /api/account/picture',
     'GET /api/pictures/:id',
@@ -395,7 +395,9 @@ test('a database from any earlier version ends up like a new one, with its data'
   const fresh = openDb(':memory:');
   for (let version = 1; version < MIGRATIONS.length; version++) {
     const db = openDb(':memory:', MIGRATIONS.slice(0, version));
-    db.exec("INSERT INTO users VALUES ('u', 'a@example.org', 'A', 'h', 0)");
+    db.exec(
+      "INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'a@example.org', 'A', 'h', 0)",
+    );
     if (version >= 2) {
       db.exec(`INSERT INTO boards VALUES ('b', 'B', 0); INSERT INTO board_members VALUES ('b', 'u', 'owner');
         INSERT INTO lists VALUES ('l', 'b', 'L', 0);

@@ -17,6 +17,9 @@ interface Reply<T> {
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
+/** In place of 10 seconds. */
+export const AWAY_AFTER_MS = 300;
+
 /** A server, and people who are already logged in. */
 export function setUp(t: TestContext, webDist?: string) {
   const db = openDb(':memory:');
@@ -27,6 +30,7 @@ export function setUp(t: TestContext, webDist?: string) {
     config,
     db,
     now: () => clock.now,
+    awayAfterMs: AWAY_AFTER_MS,
     logStream: { write: () => undefined },
     onRoute: (method, url) => routes.push(`${method} ${url}`),
   });

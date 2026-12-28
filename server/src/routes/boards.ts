@@ -85,7 +85,7 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
     }
     return {
       id: boardId,
-      ...readHead(db, boardId),
+      ...readHead(db, boardId, live.isHere),
       role,
       lists: readLists(db, boardId).map((l) => ({ ...l, cards: inList.get(l.id) ?? [] })),
       seq: live.seqOf(boardId),

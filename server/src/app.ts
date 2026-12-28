@@ -58,6 +58,8 @@ export interface AppOptions {
   onRoute?: (method: string, url: string) => void;
   /** Replaces the one the settings describe. */
   mailer?: Mailer;
+  /** How long after their last page closed someone is away. */
+  awayAfterMs?: number;
   /** Replaces the real, slow one. */
   hash?: (password: string) => Promise<string>;
 }
@@ -234,7 +236,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     else app.log.info({ to: `${to.slice(0, 1)}…`, ...mail }, 'mail is not set up: not sent');
     return Promise.resolve();
   }
-  const live = liveOn({ db, secret: config.secret, now, log: app.log });
+  const live = liveOn({ db, secret: config.secret, now, awayAfterMs: options.awayAfterMs, log: app.log });
   const sending = new Set<Promise<void>>();
   const ctx: Ctx = {
     config,

@@ -17,7 +17,7 @@ import type { Ctx } from '../http.ts';
 import { notify } from '../notices.ts';
 import { DAY, HOUR, overLimit } from '../limits.ts';
 import type { Limit } from '../limits.ts';
-import { PERSON } from '../views.ts';
+import { asSeen, PERSON } from '../views.ts';
 import { byId, countersOn, done, full, object, params, readEmail, taken, uuid } from './common.ts';
 import type { ById } from './common.ts';
 
@@ -60,12 +60,13 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { boardId, role: own } = access(ctx, req, 'board', req.params.id, 'viewer');
     // Addresses are for whoever invites; the others see names.
     const email = own === 'owner' ? ', u.email' : '';
-    const members = db
+    const rows = db
       .prepare(
         `SELECT ${PERSON}${email}, m.role FROM board_members m JOIN users u ON u.id = m.user_id
          WHERE m.board_id = ? ORDER BY u.name COLLATE NOCASE, u.id`,
       )
       .all(boardId) as unknown as Member[];
+    const members = rows.map(asSeen(live.isHere));
     if (own !== 'owner') return { members, invites: [] };
     const invites = db
       .prepare(

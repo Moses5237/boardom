@@ -35,22 +35,22 @@ const pick = async (page: Page, name: string, mimeType: string, buffer: Buffer) 
 const widths = (page: Page) =>
   page.locator('.avatar img').evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth));
 
-test('a picture and a status are saved, and show at once for others on the board', async ({ page }) => {
+test('a picture and a status show at once for others on the board', async ({ page }) => {
   await page.getByRole('link', { name: /^Account/ }).click();
   await expect(button(page, 'Remove picture')).toHaveCount(0);
   // Any picture will do: wide, and a PNG.
   await pick(page, 'me.png', 'image/png', await page.screenshot());
   await expect(page.getByText('Picture saved')).toBeVisible();
   await expect.poll(() => widths(page)).toEqual([256, 256]);
-  await field(page, 'Status').fill(' On holiday until Monday ');
-  await button(page, 'Save').click();
+  await field(page, 'Status').selectOption('Busy');
   await expect(page.getByText('Status saved')).toBeVisible();
   await checkAccessible(page);
   await look(page, 'account');
 
   await expect.poll(() => widths(bob)).toEqual([256]);
   await button(bob, 'Members').click();
-  await expect(bob.getByRole('dialog').getByText('On holiday until Monday')).toBeVisible();
+  const row = bob.getByRole('dialog').getByRole('listitem').filter({ hasText: 'Ada' });
+  await expect(row.getByText('Busy', { exact: true })).toBeVisible();
   await checkAccessible(bob);
   await look(bob, 'members');
   await button(bob, 'Close').click();
@@ -61,17 +61,16 @@ test('a picture and a status are saved, and show at once for others on the board
   await expect(card(bob, 'milk').locator('.avatar img')).toHaveCount(1);
 
   await page.reload();
-  await expect(field(page, 'Status')).toHaveValue('On holiday until Monday');
+  await expect(field(page, 'Status')).toHaveValue('busy');
   await button(page, 'Remove picture').click();
   await expect(page.getByText('Picture removed')).toBeVisible();
   await expect(button(page, 'Add picture')).toBeFocused();
   await expect(page.locator('.avatar img')).toHaveCount(0);
   await expect(bob.locator('.avatar img')).toHaveCount(0);
-  await field(page, 'Status').fill('');
-  await button(page, 'Save').click();
-  await expect(page.getByText('Status saved')).toBeVisible();
+  // Closed, she is away.
   await button(bob, 'Members').click();
-  await expect(bob.getByText('On holiday until Monday')).toHaveCount(0);
+  await page.goto('about:blank');
+  await expect(row.getByText('Away', { exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
 test('a file that is no picture says so, and the picture that was there stays', async ({ page }) => {
@@ -107,7 +106,7 @@ test('when the answer is lost, the page still shows what was saved', async ({ pa
   await expect.poll(() => widths(page)).toEqual([256, 256]);
 });
 
-test('removing a picture leaves the focus with someone who types on', async ({ page }) => {
+test('removing a picture moves the focus only when it is still on that button', async ({ page }) => {
   await page.goto(`${server.origin}/account`);
   await pickAny(page);
   await expect(page.getByText('Picture saved')).toBeVisible();
@@ -115,32 +114,48 @@ test('removing a picture leaves the focus with someone who types on', async ({ p
   const held = new Promise<void>((resolve) => (answer = resolve));
   await page.route('**/api/account/picture', async (route) => {
     await held;
-    await route.continue();
+    // The answer is lost, so the button goes only once the person is read again.
+    await route.fetch();
+    await route.abort();
   });
   await button(page, 'Remove picture').click();
-  await field(page, 'Status').pressSequentially('Aw');
+  await field(page, 'Current password').pressSequentially('ab');
   answer();
-  await expect(page.getByText('Picture removed')).toBeVisible();
-  await expect(field(page, 'Status')).toBeFocused();
-  await page.keyboard.type('ay');
-  await expect(field(page, 'Status')).toHaveValue('Away');
+  await expect(button(page, 'Remove picture')).toHaveCount(0);
+  await page.keyboard.type('c');
+  await expect(field(page, 'Current password')).toHaveValue('abc');
+  await page.unrouteAll();
+  await pickAny(page);
+  await expect(page.getByText('Picture saved')).toBeVisible();
+  await page.route('**/api/account/picture', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await button(page, 'Remove picture').click();
+  await expect(button(page, 'Remove picture')).toHaveCount(0);
+  await expect(button(page, 'Add picture')).toBeFocused();
 });
 
-test('another tab follows, without losing what is typed there', async ({ page, context }) => {
+test('another tab follows, and the last status picked is the one kept', async ({ page, context }) => {
   await page.goto(`${server.origin}/account`);
   const other = await context.newPage();
   await other.goto(`${server.origin}/account`);
   await pickAny(page);
-  await field(page, 'Status').fill('Away');
-  await button(page, 'Save').click();
-  await expect(field(other, 'Status')).toHaveValue('Away');
   await expect.poll(() => widths(other)).toEqual([256, 256]);
-  await field(other, 'Status').fill('Back on');
-  await field(page, 'Status').fill('Here');
-  await button(page, 'Save').click();
-  await button(page, 'Remove picture').click();
-  await expect(button(other, 'Remove picture')).toHaveCount(0);
-  await expect(field(other, 'Status')).toHaveValue('Back on');
+  const mine = field(page, 'Status');
+  for (const pick of ['Busy', 'Away', 'Online', 'Busy']) await mine.selectOption(pick);
+  await expect(page.getByText('Status saved')).toBeVisible();
+  await expect(field(other, 'Status')).toHaveValue('busy');
+  await page.reload();
+  await expect(mine).toHaveValue('busy');
+});
+
+test('a status that could not be saved goes back, and says why', async ({ page }) => {
+  await page.goto(`${server.origin}/account`);
+  await page.route('**/api/account/presence', (route) => route.abort());
+  await field(page, 'Status').selectOption('Busy');
+  await expect(page.getByText('No connection')).toBeVisible();
+  await expect(field(page, 'Status')).toHaveValue('online');
 });
 
 test('a picture never goes to someone else who logs in meanwhile', async ({ page, context }) => {

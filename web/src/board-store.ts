@@ -33,7 +33,7 @@ interface BoardState {
 }
 
 /** Another kind of news is from a newer server: the board is read instead. */
-const KINDS: Record<BoardNews['kind'], true> = { head: true, lists: true, card: true, cardGone: true };
+const KINDS: Record<BoardNews['kind'], true> = { head: true, lists: true, card: true, cardGone: true, person: true };
 
 /** Nothing is wrong with the change itself: it is kept, to be sent again. */
 const PASSING = new Set(['signed_out', 'offline', 'busy', 'too_many_tries', 'unexpected']);

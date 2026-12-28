@@ -123,30 +123,28 @@ test('only a logged-in person sends a picture, as a small JPEG', async (t) => {
   assert.equal(elsewhere.statusCode, 415, 'nowhere else');
 });
 
-test('a status is one line, shows for people on the same board, and can be emptied', async (t) => {
+test('a status is one of three, and others see away while Boardom is closed', async (t) => {
   const { person, join } = setUp(t);
   const [ada, bob] = [person('ada'), person('bob')];
   const board = await ada.make('boards', 'Home');
   join(board, bob.id, 'viewer');
-  const set = async (about: string) => (await ada.send('PUT', 'account/about', { about })).status;
-  const seen = async () => (await bob.board(board)).members.find((m) => m.id === ada.id)?.about;
-  assert.equal(await set('  On holiday\nuntil Monday 🏖 '), 204);
-  assert.equal(await seen(), 'On holiday until Monday 🏖');
-  assert.equal(ada.freshSession().session.user.about, 'On holiday until Monday 🏖');
-  assert.equal((await ada.send<User>('GET', 'account')).body.about, 'On holiday until Monday 🏖');
-  assert.equal(await set('x'.repeat(LIMITS.about + 1)), 400);
-  assert.equal(await set(''), 204);
-  assert.equal(await seen(), '');
+  const set = async (presence: unknown) => (await ada.send('PUT', 'account/presence', { presence })).status;
+  assert.equal(ada.freshSession().session.user.presence, 'online');
+  assert.equal(await set('busy'), 204);
+  assert.equal((await ada.send<User>('GET', 'account')).body.presence, 'busy');
+  // She has no page open; live.test.ts has the rest.
+  assert.equal((await bob.board(board)).members.find((m) => m.id === ada.id)?.presence, 'away');
+  for (const wrong of ['', 'gone', null, 1]) assert.equal(await set(wrong), 400);
 });
 
 test('changes to a profile are limited each hour; the same status again is not one', async (t) => {
   const { person, clock, upload } = withPictures(t);
   const ada = person('ada');
-  const set = (about: string) => ada.send('PUT', 'account/about', { about });
-  for (let i = 0; i < 30; i++) assert.equal((await set(`n${i}`)).status, 204);
-  assert.equal((await set('more')).status, 429);
+  const set = (presence: string) => ada.send('PUT', 'account/presence', { presence });
+  for (let i = 0; i < 30; i++) assert.equal((await set(i % 2 ? 'online' : 'busy')).status, 204);
+  assert.equal((await set('away')).status, 429);
   assert.equal((await upload(ada, PICTURE)).status, 429);
-  assert.equal((await set('n29')).status, 204);
+  assert.equal((await set('online')).status, 204);
   clock.now += HOUR;
-  assert.equal((await set('more')).status, 204);
+  assert.equal((await set('away')).status, 204);
 });

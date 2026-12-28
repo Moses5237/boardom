@@ -129,6 +129,10 @@ export function placeAt(items: Item[], id: string, index: number): Place {
 /** What someone changed, as the server tells it: how the thing is now. `open` is the card on screen. */
 export function applyNews(board: Board, news: BoardNews, open: string | null = null): Board {
   if (news.kind === 'cardGone') return removeCard(board, news.id);
+  if (news.kind === 'person') {
+    const { id, presence } = news;
+    return { ...board, members: board.members.map((m) => (m.id === id ? { ...m, presence } : m)) };
+  }
   if (news.kind === 'lists') {
     const cardsOf = new Map(board.lists.map((l) => [l.id, l.cards]));
     return { ...board, lists: news.lists.map((l) => ({ ...l, cards: cardsOf.get(l.id) ?? [] })) };

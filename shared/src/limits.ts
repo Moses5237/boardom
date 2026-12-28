@@ -2,8 +2,6 @@
 export const LIMITS = {
   email: 254,
   name: 80,
-  /** The status of a person. */
-  about: 80,
   /** Bytes. The browser makes them 256 wide and high, about 20 KB. */
   picture: 64 * 1024,
   pictureSide: 512,

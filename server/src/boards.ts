@@ -107,6 +107,9 @@ export function placeIn(
 
 const idsOf = (rows: unknown[]) => (rows as { id: string }[]).map(({ id }) => id);
 
+export const boardsOf = (db: Db, userId: string): string[] =>
+  idsOf(db.prepare('SELECT board_id AS id FROM board_members WHERE user_id = ?').all(userId));
+
 /** Those who see the board's name on some page: its members, and those invited who have an account. */
 export const whoSee = (db: Db, boardId: string): string[] =>
   idsOf(
