@@ -82,12 +82,11 @@ test('a server killed while it saves keeps every save it had answered, and nothi
   const env = { BOARDOM_TOKEN_SECRET: randomBytes(32).toString('base64url') };
   const card = '00000000-0000-4000-8000-000000000001';
   let db = openDb(file);
-  db.exec(`INSERT INTO users VALUES ('u', 'ada@example.org', 'Ada', 'h', 0); INSERT INTO boards VALUES ('b', 'B', 0);
+  db.exec(`INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'ada@example.org', 'Ada', 'h', 0); INSERT INTO boards VALUES ('b', 'B', 0);
     INSERT INTO board_members VALUES ('b', 'u', 'owner'); INSERT INTO lists VALUES ('l', 'b', 'L', 0);
     INSERT INTO cards (id, list_id, title, position, created_at) VALUES ('${card}', 'l', 'C', 0, 0)`);
-  const user = { id: 'u', email: 'ada@example.org', name: 'Ada' };
   const now = Date.now();
-  const issued = tx(db, () => startSession(db, readConfig(env).secret, user, now));
+  const issued = tx(db, () => startSession(db, readConfig(env).secret, 'u', now));
   db.close();
 
   const port = await freePort();

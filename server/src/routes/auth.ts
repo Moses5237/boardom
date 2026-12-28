@@ -120,15 +120,15 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     const issued = tx(db, () => {
       const used = useCode(db, secret, 'signup', req.body.id, req.body.code, now);
       if (!used?.name || !used.passwordHash || userByEmail(used.email)) return null;
-      const user: User = { id: randomUUID(), email: used.email, name: used.name };
+      const userId = randomUUID();
       db.prepare('INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(
-        user.id,
-        user.email,
-        user.name,
+        userId,
+        used.email,
+        used.name,
         used.passwordHash,
         now,
       );
-      return startSession(db, secret, user, now);
+      return startSession(db, secret, userId, now);
     });
     if (!issued) throw badCode();
     return signIn(reply, issued);
@@ -163,7 +163,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
           .run(stronger, row.id, row.password_hash);
         if (kept.changes === 0) return null;
         clearLoginWait(db, secret, who);
-        return startSession(db, secret, { id: row.id, email: row.email, name: row.name }, ctx.now());
+        return startSession(db, secret, row.id, ctx.now());
       });
       if (!issued) throw new Refusal(401, 'bad_login', 'Wrong email or password');
       return signIn(reply, issued);
@@ -234,7 +234,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         endSessions(db, user.id, now);
         clearLoginWait(db, secret, { kind: 'address', id: user.email });
         clearLoginWait(db, secret, { kind: 'known', id: user.email });
-        return startSession(db, secret, { id: user.id, email: user.email, name: user.name }, now);
+        return startSession(db, secret, user.id, now);
       });
       if (!issued) throw badCode();
       live.sweep();

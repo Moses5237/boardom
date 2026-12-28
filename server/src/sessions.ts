@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import type { Session, User } from '../../shared/src/api.ts';
 import { tx } from './db.ts';
 import type { Db } from './db.ts';
+import { PERSON } from './views.ts';
 import { DAY, HOUR, MINUTE } from './limits.ts';
 
 const ACCESS_TTL_MS = 15 * MINUTE;
@@ -25,7 +26,7 @@ function sign(secret: Buffer, body: string): Buffer {
   return createHmac('sha256', secret).update(`access|${body}`).digest();
 }
 
-function issue(db: Db, secret: Buffer, sessionId: string, user: User, now: number): Issued {
+function issue(db: Db, secret: Buffer, sessionId: string, userId: string, now: number): Issued {
   const refreshToken = randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO refresh_tokens (token_hash, session_id, expires_at) VALUES (?, ?, ?)').run(
     hashToken(secret, refreshToken),
@@ -35,14 +36,15 @@ function issue(db: Db, secret: Buffer, sessionId: string, user: User, now: numbe
   const expiresAt = now + ACCESS_TTL_MS;
   const body = `${sessionId}.${expiresAt}`;
   const accessToken = `${body}.${sign(secret, body).toString('base64url')}`;
-  return { session: { accessToken, expiresAt, user }, refreshToken };
+  const user = db.prepare(`SELECT ${PERSON}, u.email FROM users u WHERE u.id = ?`).get(userId) as unknown as User;
+  return { session: { accessToken, expiresAt, user: { ...user } }, refreshToken };
 }
 
 /** Call inside the transaction that made or checked the user. */
-export function startSession(db: Db, secret: Buffer, user: User, now: number): Issued {
+export function startSession(db: Db, secret: Buffer, userId: string, now: number): Issued {
   const id = randomUUID();
-  db.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').run(id, user.id, now);
-  return issue(db, secret, id, user, now);
+  db.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, now);
+  return issue(db, secret, id, userId, now);
 }
 
 export interface SignedIn {
@@ -58,7 +60,7 @@ export function readAccess(db: Db, secret: Buffer, token: string, now: number): 
   if (want.length !== got.length || !timingSafeEqual(want, got) || Number(expiry) <= now) return null;
   const user = db
     .prepare(
-      `SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT ${PERSON}, u.email FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = ? AND s.ended_at IS NULL`,
     )
     .get(sessionId) as User | undefined;
@@ -78,8 +80,8 @@ export function refresh(db: Db, secret: Buffer, presented: string, now: number):
     const hash = hashToken(secret, presented);
     const row = db
       .prepare(
-        `SELECT r.session_id, r.expires_at, r.rotated_at, r.spent_at, s.ended_at, u.id, u.email, u.name
-         FROM refresh_tokens r JOIN sessions s ON s.id = r.session_id JOIN users u ON u.id = s.user_id
+        `SELECT r.session_id, r.expires_at, r.rotated_at, r.spent_at, s.ended_at, s.user_id
+         FROM refresh_tokens r JOIN sessions s ON s.id = r.session_id
          WHERE r.token_hash = ?`,
       )
       .get(hash) as
@@ -89,9 +91,7 @@ export function refresh(db: Db, secret: Buffer, presented: string, now: number):
           rotated_at: number | null;
           spent_at: number | null;
           ended_at: number | null;
-          id: string;
-          email: string;
-          name: string;
+          user_id: string;
         }
       | undefined;
     if (!row || row.ended_at !== null || row.expires_at <= now) return { ok: false, reused: false };
@@ -110,8 +110,7 @@ export function refresh(db: Db, secret: Buffer, presented: string, now: number):
         'UPDATE refresh_tokens SET rotated_at = ?, spent_at = ? WHERE session_id = ? AND rotated_at IS NULL',
       ).run(now, now, row.session_id);
     }
-    const user = { id: row.id, email: row.email, name: row.name };
-    return { ok: true, issued: issue(db, secret, row.session_id, user, now) };
+    return { ok: true, issued: issue(db, secret, row.session_id, row.user_id, now) };
   });
 }
 

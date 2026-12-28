@@ -4,7 +4,7 @@ import { call, logOut, setSession } from './api.ts';
 import { CallError } from './call-error.ts';
 import { finishChanges, forgetEverything } from './board-state.ts';
 import { Form, Link, Page, PasswordField } from './form.tsx';
-import { initials } from './initials.ts';
+import { Profile } from './profile.tsx';
 import { strings } from './strings.ts';
 
 export function Account({ user }: { user: User }) {
@@ -30,13 +30,8 @@ export function Account({ user }: { user: User }) {
 
   return (
     <Page title={strings.account}>
+      <Profile user={user} />
       <section className="box">
-        <div className="person">
-          <span className="avatar" aria-hidden="true">
-            {initials(user.name)}
-          </span>
-          <p>{strings.signedInAs(user.name, user.email)}</p>
-        </div>
         <div className="row">
           <button type="button" className="outline" onClick={() => void leave(false)}>
             {strings.logout}

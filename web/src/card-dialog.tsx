@@ -1,15 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { Named } from '../../shared/src/api.ts';
+import type { Person } from '../../shared/src/api.ts';
 import type { Actions } from './board-actions.ts';
 import type { Board, Card, List } from './board-changes.ts';
 import type { BoardStore } from './board-store.ts';
-import { Chip, Due, Face } from './card-facts.tsx';
+import { Chip, Due } from './card-facts.tsx';
 import { Checklist } from './checklist.tsx';
 import { Comments } from './comments.tsx';
 import { DescriptionForm, LeftDraft } from './description.tsx';
 import { DeleteButton, Dialog } from './dialog.tsx';
 import { places, Select, TitleForm } from './dialog-parts.tsx';
 import { draftsOnCard } from './drafts.ts';
+import { Face } from './face.tsx';
 import { focusSoon } from './focus.ts';
 import { LabelPicker } from './labels.tsx';
 import { StatusSelect } from './status.tsx';
@@ -63,7 +64,12 @@ export function CardDialog(props: CardDialogProps) {
               {details && <DescriptionForm {...{ store, details }} cardId={card.id} />}
               {reading}
               {details && <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />}
-              <Comments {...{ store, canEdit }} cardId={card.id} isOwner={board.role === 'owner'} />
+              <Comments
+                {...{ store, canEdit }}
+                members={board.members}
+                cardId={card.id}
+                isOwner={board.role === 'owner'}
+              />
             </div>
             <div className="side">
               <section aria-label={strings.statusTitle}>
@@ -111,7 +117,7 @@ export function CardDialog(props: CardDialogProps) {
             {details && details.checklist.length > 0 && (
               <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />
             )}
-            <Comments {...{ store, canEdit }} cardId={card.id} isOwner={false} />
+            <Comments {...{ store, canEdit }} members={board.members} cardId={card.id} isOwner={false} />
           </>
         )
       }
@@ -120,7 +126,7 @@ export function CardDialog(props: CardDialogProps) {
 }
 
 /** Which of the board's members are on the card. */
-function MemberPicker({ card, members, actions }: { card: Card; members: Named[]; actions: Actions }) {
+function MemberPicker({ card, members, actions }: { card: Card; members: Person[]; actions: Actions }) {
   return (
     <section aria-label={strings.members}>
       <h3>{strings.members}</h3>
@@ -134,7 +140,11 @@ function MemberPicker({ card, members, actions }: { card: Card; members: Named[]
                 actions.setAssignee(card, member, e.target.checked);
               }}
             />
-            <Face {...member} /> <span>{member.name}</span>
+            <Face {...member} />{' '}
+            <span>
+              {member.name}
+              {member.about && <span className="hint"> · {member.about}</span>}
+            </span>
           </label>
         ))}
       </div>

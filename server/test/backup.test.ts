@@ -18,7 +18,9 @@ function dataDir(t: TestContext): string {
 }
 
 const addUser = (db: Db, id: string) =>
-  db.prepare("INSERT INTO users VALUES (?, ?, 'N', 'h', 0)").run(id, `${id}@example.org`);
+  db
+    .prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, 'N', 'h', 0)")
+    .run(id, `${id}@example.org`);
 const users = (db: Db) =>
   db
     .prepare('SELECT id FROM users ORDER BY id')
@@ -124,7 +126,7 @@ test('a restored database logs everyone out and forgets its codes', (t) => {
   const live = join(dir, 'boardom.db');
   let db = openDb(live);
   addUser(db, 'a');
-  startSession(db, Buffer.alloc(32), { id: 'a', email: 'a@example.org', name: 'N' }, 0);
+  startSession(db, Buffer.alloc(32), 'a', 0);
   db.exec("INSERT INTO email_codes VALUES ('i', 'reset', 'a@example.org', NULL, NULL, 'h', 9e15, 0)");
   db.close();
   restore(dir, save(dir, at(1)), at(2));

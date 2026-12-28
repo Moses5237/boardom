@@ -1,10 +1,9 @@
-import type { Label, Named } from '../../shared/src/api.ts';
+import type { Label, Person } from '../../shared/src/api.ts';
 import type { Card } from './board-changes.ts';
 import { dayText, today } from './days.ts';
+import { Face } from './face.tsx';
 import { Icon } from './icons.tsx';
-import { initials } from './initials.ts';
 import { strings } from './strings.ts';
-import { tintOf } from './tint.ts';
 
 export function Chip({ label }: { label: Label }) {
   return <span className={`chip ${label.colour}`}>{label.name}</span>;
@@ -27,18 +26,10 @@ export function Due({ card }: { card: Card }) {
   );
 }
 
-export function Face({ id, name }: Named) {
-  return (
-    <span className={`avatar ${tintOf(id)}`} aria-hidden="true">
-      {initials(name)}
-    </span>
-  );
-}
-
 const FACES = 3;
 
 /** A few people as small round faces, and how many more there are. */
-export function Faces({ people }: { people: Named[] }) {
+export function Faces({ people }: { people: Person[] }) {
   const more = people.length - FACES;
   return (
     <span className="faces" aria-hidden="true">
@@ -53,7 +44,7 @@ export function Faces({ people }: { people: Named[] }) {
 interface FactsProps {
   card: Card;
   labels: Label[];
-  members: Named[];
+  members: Person[];
 }
 
 /** What else a card says on the board: labels, due date, checklist, comments and who is on it. */

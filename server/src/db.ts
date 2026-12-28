@@ -165,6 +165,15 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX notices_board ON notices(board_id);
   CREATE INDEX notices_card ON notices(card_id);
   `,
+  // 6: a picture and a status for people
+  `
+  ALTER TABLE users ADD COLUMN about TEXT NOT NULL DEFAULT '';
+  CREATE TABLE pictures (
+    id      TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    data    BLOB NOT NULL
+  ) STRICT;
+  `,
 ];
 
 /** How long a write waits for another process's write before it fails. */

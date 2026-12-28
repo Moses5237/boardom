@@ -1,4 +1,4 @@
-import type { ApiError, Session } from '../../shared/src/api.ts';
+import type { ApiError, Profile, Session } from '../../shared/src/api.ts';
 import { SEQ_HEADER } from '../../shared/src/live.ts';
 import { CallError } from './call-error.ts';
 import type { Method } from './call-error.ts';
@@ -14,17 +14,24 @@ function csrf(): string {
 /** Told the `seq` of a change on a board, before its answer is given. See live.ts. */
 type OnSeq = (seq: number) => void;
 
-async function send<T>(method: Method, path: string, body?: object, accessToken?: string, onSeq?: OnSeq): Promise<T> {
+async function send<T>(
+  method: Method,
+  path: string,
+  body?: object | Blob,
+  accessToken?: string,
+  onSeq?: OnSeq,
+): Promise<T> {
   let res: Response;
+  const file = body instanceof Blob;
   try {
     res = await fetch(`/api/${path}`, {
       method,
       headers: {
-        ...(body && { 'content-type': 'application/json' }),
+        ...(body && { 'content-type': file ? body.type : 'application/json' }),
         ...(method !== 'GET' && { 'x-csrf-token': csrf() }),
         ...(accessToken && { authorization: `Bearer ${accessToken}` }),
       },
-      ...(body && { body: JSON.stringify(body) }),
+      ...(body && { body: file ? body : JSON.stringify(body) }),
       signal: AbortSignal.timeout(30_000),
     });
   } catch {
@@ -60,6 +67,11 @@ export function setSession(next: Session | null, tell = true): void {
   session = next;
   for (const changed of watchers) changed();
   if (tell && userId() !== before) tabs.postMessage(userId());
+}
+
+/** What this person has just changed about themselves. Someone else may have logged in meanwhile. */
+export function changeUser(id: string, what: Partial<Profile>): void {
+  if (session?.user.id === id) setSession({ ...session, user: { ...session.user, ...what } });
 }
 
 /** Tells the other tabs who is logged in now, by id, so none keeps showing someone who has left. */
@@ -106,7 +118,7 @@ export const openSession = (refused?: string) => renew(refused);
 export async function call<T = undefined>(
   method: Method,
   path: string,
-  body?: object,
+  body?: object | Blob,
   asked = userId(),
   onSeq?: OnSeq,
 ): Promise<T> {

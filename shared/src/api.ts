@@ -14,7 +14,15 @@ export interface Site {
   signup: boolean;
 }
 
-export interface User {
+/** What people see of each other. */
+export interface Profile {
+  /** The id of their picture, for GET /api/pictures/:id. */
+  picture: string | null;
+  /** Their status: a line about what they are doing. Often empty. */
+  about: string;
+}
+
+export interface User extends Profile {
   id: string;
   email: string;
   name: string;
@@ -73,6 +81,16 @@ export interface PasswordRequest {
 /** POST /api/account/delete. 409 `sole_owner` when a board would be left to others without an owner. */
 export interface DeleteAccountRequest {
   current: string;
+}
+
+/** PUT /api/account/about */
+export interface AboutRequest {
+  about: string;
+}
+
+/** PUT /api/account/picture takes a JPEG; DELETE takes it away. */
+export interface PictureSaved {
+  picture: string;
 }
 
 // Boards. Whatever a person makes carries an id its browser chose, so sending it again makes nothing twice.
@@ -153,8 +171,8 @@ export interface List {
 
 /** GET /api/boards/:id, with its lists in order. */
 export interface Board extends BoardSummary {
-  /** Names only, for everyone on it: who can be put on a card. */
-  members: Named[];
+  /** Everyone on it, without addresses: who can be put on a card. */
+  members: Person[];
   labels: Label[];
   lists: List[];
   /** Goes up with each change on it. See live.ts. */
@@ -198,7 +216,7 @@ export interface Moved {
 
 // Members. Only owners see addresses and invites.
 
-export interface Member {
+export interface Member extends Profile {
   id: string;
   name: string;
   email?: string;
@@ -239,6 +257,8 @@ export interface Named {
   id: string;
   name: string;
 }
+
+export type Person = Named & Profile;
 
 export interface Comment {
   id: string;

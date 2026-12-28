@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Comment, CommentList } from '../../shared/src/api.ts';
+import type { Comment, CommentList, Person } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
 import { call } from './api.ts';
 import type { BoardStore } from './board-store.ts';
 import type { BoardNews } from '../../shared/src/live.ts';
 import { CallError } from './call-error.ts';
 import { putComment, readAgain as merge, removeComment } from './comment-changes.ts';
-import { Face } from './card-facts.tsx';
+import { Face } from './face.tsx';
 import { timeText } from './days.ts';
 import { LeftDraft } from './description.tsx';
 import { ConfirmDialog } from './dialog.tsx';
@@ -32,12 +32,14 @@ const withNews = (list: CommentList, news: BoardNews): CommentList => {
 interface CommentsProps {
   store: BoardStore;
   cardId: string;
+  /** Whose pictures are shown. */
+  members: Person[];
   canEdit: boolean;
   isOwner: boolean;
 }
 
 /** What people say on a card, oldest first. */
-export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
+export function Comments({ store, cardId, members, canEdit, isOwner }: CommentsProps) {
   const { userId, id: boardId } = store;
   const [found, setFound] = useState<CommentList | null>(null);
   const [problem, setProblem] = useState('');
@@ -223,6 +225,7 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
           <li key={c.id} data-comment={c.id}>
             <OneComment
               comment={c}
+              picture={members.find((m) => m.id === c.by?.id)?.picture ?? null}
               canChange={canEdit && c.by?.id === userId}
               canDelete={canEdit && (isOwner || c.by?.id === userId)}
               problem={failed.id === c.id ? failed.text : ''}
@@ -293,6 +296,7 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
 
 interface OneProps {
   comment: Comment;
+  picture: string | null;
   canChange: boolean;
   canDelete: boolean;
   /** Why it could not be deleted. */
@@ -303,7 +307,7 @@ interface OneProps {
   children: ReactNode;
 }
 
-function OneComment({ comment, canChange, canDelete, problem, onEdit, onDelete, children }: OneProps) {
+function OneComment({ comment, picture, canChange, canDelete, problem, onEdit, onDelete, children }: OneProps) {
   const { by, at, edited, text } = comment;
   const name = by?.name ?? strings.someone;
   const items: MenuItem[] = [];
@@ -313,7 +317,7 @@ function OneComment({ comment, canChange, canDelete, problem, onEdit, onDelete, 
     <>
       <div className="line">
         <div className="by">
-          <Face id={by?.id ?? ''} name={name} />
+          <Face id={by?.id ?? ''} name={name} picture={picture} />
           <div>
             <strong>{name}</strong>{' '}
             <span className="hint">

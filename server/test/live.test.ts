@@ -536,3 +536,16 @@ test('a change that could not be kept is not answered as saved, nor told', async
   await page.until(() => page.heard.filter((m) => m.kind === 'ready').length === 2);
   assert.deepEqual(page.news(), []);
 });
+
+test('a new status or picture is told on every board of that person, and nowhere else', async (t) => {
+  const { person, join, watch } = await listening(t);
+  const [ada, bob] = [person('ada'), person('bob')];
+  const [shared, own] = [await ada.make('boards', 'Shared'), await bob.make('boards', 'Bob’s')];
+  join(shared, bob.id, 'viewer');
+  const [page, other] = [await watch(bob, shared), await watch(bob, own)];
+  await ada.send('PUT', 'account/about', { about: 'Away' });
+  const [told] = await page.until(() => page.news().length > 0 && page.news());
+  assert.ok(told?.news.kind === 'head');
+  assert.equal(told.news.members.find((m) => m.id === ada.id)?.about, 'Away');
+  assert.equal(other.news().length, 0);
+});

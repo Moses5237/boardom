@@ -23,6 +23,7 @@ import { boardRoutes } from './routes/boards.ts';
 import { cardRoutes } from './routes/cards.ts';
 import { commentRoutes } from './routes/comments.ts';
 import { memberRoutes } from './routes/members.ts';
+import { profileRoutes } from './routes/profile.ts';
 
 const BODY_LIMIT = 64 * 1024;
 /** Below this SQLite's next checkpoint or backup may fail, so health says so while writes still work. */
@@ -253,6 +254,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   cardRoutes(app, ctx);
   memberRoutes(app, ctx);
   commentRoutes(app, ctx);
+  profileRoutes(app, ctx);
   // Its types don't know `closeTimeout` yet.
   const limits = { maxPayload: MAX_MESSAGE, closeTimeout: CLOSE_MS };
   app.register(fastifyWebsocket, {

@@ -5,10 +5,9 @@ import { call } from './api.ts';
 import { CallError } from './call-error.ts';
 import { ConfirmDialog, DeleteButton, Dialog } from './dialog.tsx';
 import { Select } from './dialog-parts.tsx';
+import { Face } from './face.tsx';
 import { Field, Form } from './form.tsx';
-import { initials } from './initials.ts';
 import { strings } from './strings.ts';
-import { tintOf } from './tint.ts';
 
 interface MembersDialogProps {
   boardId: string;
@@ -167,11 +166,10 @@ export function MembersDialog(props: MembersDialogProps) {
               <ul className="rows people">
                 {found.members.map((m) => (
                   <li key={m.id}>
-                    <span className={`avatar ${tintOf(m.id)}`} aria-hidden="true">
-                      {initials(m.name)}
-                    </span>
+                    <Face {...m} />
                     <div className="who">
                       <span>{m.id === userId ? strings.you(m.name) : m.name}</span>
+                      {m.about && <span className="hint">{m.about}</span>}
                       {m.email && <span className="hint">{m.email}</span>}
                     </div>
                     {isOwner ? (

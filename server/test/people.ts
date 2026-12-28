@@ -37,10 +37,14 @@ export function setUp(t: TestContext, webDist?: string) {
 
   function person(name: string) {
     const id = randomUUID();
-    db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, 0)').run(id, `${name}@example.org`, name, 'no hash');
-    const user = { id, email: `${name}@example.org`, name };
-    const freshSession = () => tx(db, () => startSession(db, config.secret, user, clock.now));
-    const freshToken = (now: number) => tx(db, () => startSession(db, config.secret, user, now)).session;
+    db.prepare('INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, 0)').run(
+      id,
+      `${name}@example.org`,
+      name,
+      'no hash',
+    );
+    const freshSession = () => tx(db, () => startSession(db, config.secret, id, clock.now));
+    const freshToken = (now: number) => tx(db, () => startSession(db, config.secret, id, now)).session;
     const token = freshToken(clock.now + 10 * HOUR).accessToken;
     async function send<T = ApiError>(method: Method, url: string, body?: object): Promise<Reply<T>> {
       const res = await app.inject({

@@ -1,4 +1,4 @@
-import type { Card, Comment, Label, Named, Role } from './api.ts';
+import type { Card, Comment, Label, Person, Role } from './api.ts';
 
 // GET /api/live, a WebSocket. The browser says who it is, then which board is on screen; the server tells
 // what others change there. Everything is still saved through the API.
@@ -8,7 +8,7 @@ export type ToServer = { token: string } | { board: string | null };
 
 /** One thing on a board as it is now, not what was done to it: getting it twice changes nothing. */
 export type BoardNews =
-  | { kind: 'head'; title: string; members: Named[]; labels: Label[]; role: Role }
+  | { kind: 'head'; title: string; members: Person[]; labels: Label[]; role: Role }
   /** All of them, in order. One that isn't there was deleted, with its cards. */
   | { kind: 'lists'; lists: { id: string; title: string }[] }
   | {

@@ -17,6 +17,7 @@ import type { Ctx } from '../http.ts';
 import { notify } from '../notices.ts';
 import { DAY, HOUR, overLimit } from '../limits.ts';
 import type { Limit } from '../limits.ts';
+import { PERSON } from '../views.ts';
 import { byId, countersOn, done, full, object, params, readEmail, taken, uuid } from './common.ts';
 import type { ById } from './common.ts';
 
@@ -57,14 +58,15 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.get<ById>('/api/boards/:id/members', byId, (req): Members => {
     const { boardId, role: own } = access(ctx, req, 'board', req.params.id, 'viewer');
+    // Addresses are for whoever invites; the others see names.
+    const email = own === 'owner' ? ', u.email' : '';
     const members = db
       .prepare(
-        `SELECT u.id, u.name, u.email, m.role FROM board_members m JOIN users u ON u.id = m.user_id
+        `SELECT ${PERSON}${email}, m.role FROM board_members m JOIN users u ON u.id = m.user_id
          WHERE m.board_id = ? ORDER BY u.name COLLATE NOCASE, u.id`,
       )
-      .all(boardId) as unknown as Required<Member>[];
-    // Addresses are for whoever invites; the others see names.
-    if (own !== 'owner') return { members: members.map(({ id, name, role }) => ({ id, name, role })), invites: [] };
+      .all(boardId) as unknown as Member[];
+    if (own !== 'owner') return { members, invites: [] };
     const invites = db
       .prepare(
         'SELECT id, email, role FROM invites WHERE board_id = ? AND expires_at > ? AND accepted = 0 ORDER BY created_at, id',

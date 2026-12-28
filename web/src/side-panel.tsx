@@ -1,8 +1,8 @@
 import type { BoardSummary, User } from '../../shared/src/api.ts';
 import { Bell } from './bell.tsx';
+import { Face } from './face.tsx';
 import { Link } from './form.tsx';
 import { Icon, Logo } from './icons.tsx';
-import { initials } from './initials.ts';
 import { strings } from './strings.ts';
 import { tintOf } from './tint.ts';
 
@@ -32,9 +32,7 @@ export function SidePanel({ path, user, boards }: SidePanelProps) {
       </nav>
       <Bell path={path} />
       <Link to="/account" className="me" current={here('/account')}>
-        <span className="avatar" aria-hidden="true">
-          {initials(user.name)}
-        </span>
+        <Face {...user} plain />
         <span className="me-name">
           <span className="unseen">{strings.account}: </span>
           {user.name}

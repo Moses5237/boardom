@@ -42,11 +42,14 @@ export function readPlacedCard(db: Db, id: string): { card: Card; listId: string
   return { ...found, after: before?.id ?? null };
 }
 
+/** What people see of someone, from `users u`. */
+export const PERSON = 'u.id, u.name, u.about, (SELECT id FROM pictures WHERE user_id = u.id) AS picture';
+
 /** All of a board but its lists and what the person asking may do. */
 export function readHead(db: Db, boardId: string): Pick<Board, 'title' | 'members' | 'labels'> {
   const { title } = db.prepare('SELECT title FROM boards WHERE id = ?').get(boardId) as { title: string };
   const members = db.prepare(
-    `SELECT u.id, u.name FROM board_members m JOIN users u ON u.id = m.user_id
+    `SELECT ${PERSON} FROM board_members m JOIN users u ON u.id = m.user_id
      WHERE m.board_id = ? ORDER BY u.name COLLATE NOCASE, u.id`,
   );
   const labels = db.prepare('SELECT id, name, colour FROM labels WHERE board_id = ? ORDER BY created_at, id');

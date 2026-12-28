@@ -12,6 +12,7 @@ Boards for a team: lists of cards, and every card says whether it is **Waiting**
 - **A status on every card**, changed without opening the card, and a progress bar for the board.
 - **Card details:** description, due date, colored labels and a checklist.
 - **Teams.** Invite people by email as owner, editor or viewer.
+- **A picture and a status** for each person, such as “On holiday until Monday”.
 - **Search and filters** by status, label and person.
 - **People, comments and notifications.** Put people on a card, talk about it there, and see what is new under the bell.
 - **Live.** What others change shows at once, without reloading.

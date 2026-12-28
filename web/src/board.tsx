@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Label, Named } from '../../shared/src/api.ts';
+import type { Label, Person } from '../../shared/src/api.ts';
 import { useActions } from './board-actions.ts';
 import type { Actions, News } from './board-actions.ts';
 import type { MyBoards } from './board-list.ts';
@@ -468,7 +468,7 @@ interface ColumnProps {
   /** Its cards that the filter lets through. */
   shown: Card[];
   labels: Label[];
-  members: Named[];
+  members: Person[];
   index: number;
   count: number;
   /** Where its cards can be sent. */
@@ -556,7 +556,7 @@ function ListColumn(props: ColumnProps) {
 interface FaceProps {
   card: Card;
   labels: Label[];
-  members: Named[];
+  members: Person[];
   others: List[];
   /** A dragged card would land before this one. */
   marked: boolean;

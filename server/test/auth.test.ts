@@ -103,7 +103,10 @@ test('signing up takes the mailed code, and logs in', async (t) => {
   const code = /\d{6}/.exec(mails[0].mail.text)?.[0];
   const done = await b.post<Session>('auth/confirm', { id: sent.body.id, code });
   assert.equal(done.status, 200);
-  assert.deepEqual({ ...done.body.user, id: '' }, { id: '', email: 'ada@example.org', name: 'Ada' });
+  assert.deepEqual(
+    { ...done.body.user, id: '' },
+    { id: '', email: 'ada@example.org', name: 'Ada', about: '', picture: null },
+  );
   assert.ok(await b.signedIn());
   assert.equal((await b.post('auth/confirm', { id: sent.body.id, code })).body.error, 'bad_code', 'only once');
 });
@@ -376,7 +379,7 @@ test('with sign-up closed nobody new gets in, and people with an account still c
   const { browser, app, db } = setUp(t, { BOARDOM_SIGNUP: 'closed' });
   assert.deepEqual((await app.inject('/api/site')).json(), { signup: false });
   assert.equal((await browser().post('auth/signup', ADA)).body.error, 'signup_closed');
-  db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, 0)').run(
+  db.prepare('INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, 0)').run(
     'u1',
     ADA.email,
     'Ada',
@@ -616,7 +619,7 @@ test('deleting an account takes its password, its own boards and every trace of 
   await ada.post('boards', { id, title: 'Home' });
   await ada.post(`boards/${id}/invites`, { id: randomUUID(), email: 'bob@example.org', role: 'viewer' });
   db.exec(
-    "INSERT INTO users VALUES ('carl', 'carl@example.org', 'Carl', 'no hash', 0); INSERT INTO boards VALUES ('b', 'Carl’s', 0)",
+    "INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('carl', 'carl@example.org', 'Carl', 'no hash', 0); INSERT INTO boards VALUES ('b', 'Carl’s', 0)",
   );
   db.prepare("INSERT INTO invites VALUES ('i', 'b', ?, 'viewer', 'carl', 0, 9e15, 0)").run(ADA.email.toLowerCase());
   const phone = browser('198.51.100.2');
