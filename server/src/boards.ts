@@ -8,7 +8,7 @@ import type { Ctx } from './http.ts';
 
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
 
-const notFound = () => new Refusal(404, 'not_found', 'Not found.');
+export const notFound = () => new Refusal(404, 'not_found', 'Not found');
 
 /** Which board each kind of thing is on. */
 const BOARD_OF = {

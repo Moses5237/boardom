@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Actions } from './board-actions.ts';
 import type { Board, Card, List } from './board-changes.ts';
 import type { BoardStore } from './board-store.ts';
@@ -7,6 +7,7 @@ import { Checklist } from './checklist.tsx';
 import { DescriptionForm, LeftDraft } from './description.tsx';
 import { DeleteButton, Dialog } from './dialog.tsx';
 import { places, Select, TitleForm } from './dialog-parts.tsx';
+import { focusSoon } from './focus.ts';
 import { LabelPicker } from './labels.tsx';
 import { StatusSelect } from './status.tsx';
 import { strings } from './strings.ts';
@@ -20,12 +21,17 @@ interface CardDialogProps {
   card: Card;
   index: number;
   canEdit: boolean;
+  /** Starts at the list to move it to. */
+  toMove: boolean;
   actions: Actions;
   onClose: () => void;
 }
 
 export function CardDialog(props: CardDialogProps) {
-  const { board, store, problem, list, card, index, canEdit, actions, onClose } = props;
+  const { board, store, problem, list, card, index, canEdit, toMove, actions, onClose } = props;
+  useEffect(() => {
+    if (toMove) document.querySelector<HTMLElement>('[data-focus="move"]')?.focus();
+  }, [toMove]);
   const { details } = card;
   const reading = !details && (
     <>
@@ -103,10 +109,32 @@ export function CardDialog(props: CardDialogProps) {
   );
 }
 
-/** Saved once a whole date is there: typed or picked. */
+/** How long after the last key or pick a date is saved: typing one gives a new date at each key. */
+const DATE_PAUSE_MS = 800;
+
 function DueForm({ card, actions }: { card: Card; actions: Actions }) {
   const id = useId();
-  const [typed, setTyped] = useState<string | null>(null);
+  /** What is in the box until it is saved; `due` is the date it stands for, undefined when it is none. */
+  const [typed, setTyped] = useState<{ text: string; due: string | null | undefined } | null>(null);
+  const [problem, setProblem] = useState('');
+  const finish = useRef(() => undefined as unknown);
+  useEffect(() => {
+    finish.current = () => {
+      if (!typed) return;
+      setTyped(null);
+      if (typed.due === undefined) setProblem(strings.enterDate);
+      else if (typed.due !== card.due) actions.setDue(card, typed.due);
+    };
+  });
+  useEffect(() => {
+    if (typed?.due === undefined) return;
+    const timer = setTimeout(() => finish.current(), DATE_PAUSE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [typed]);
+  // Closed right after picking.
+  useEffect(() => () => void finish.current(), []);
   return (
     <section aria-label={strings.dueDate}>
       <div className="field">
@@ -116,26 +144,28 @@ function DueForm({ card, actions }: { card: Card; actions: Actions }) {
           type="date"
           min="1900-01-01"
           max="9999-12-31"
-          value={typed ?? card.due ?? ''}
+          value={typed?.text ?? card.due ?? ''}
           data-focus="due"
           onChange={(e) => {
             const { value, validity } = e.target;
+            setProblem('');
             // Half a date reads as none, and a year being typed as one long ago.
-            const whole = value !== '' && validity.valid;
-            setTyped(whole ? null : value);
-            if (whole && value !== card.due) actions.setDue(card, value);
+            setTyped({ text: value, due: validity.valid ? value || null : undefined });
           }}
-          onBlur={() => {
-            setTyped(null);
-          }}
+          onBlur={() => finish.current()}
         />
       </div>
+      <p role="alert" className="problem">
+        {problem}
+      </p>
       <p className="facts">{card.due ? <Due card={card} /> : strings.noDate}</p>
       {card.due && (
         <button
           type="button"
           className="quiet"
           onClick={() => {
+            // The button goes with the date.
+            focusSoon('due');
             actions.setDue(card, null);
           }}
         >
@@ -165,6 +195,7 @@ function MoveForm({ board, list, card, index, actions, close }: MoveFormProps) {
       <h3>{strings.moveCard}</h3>
       <Select
         label={strings.list}
+        focusKey="move"
         value={listId}
         options={board.lists.map((l) => [l.id, l.title])}
         onPick={(next) => {

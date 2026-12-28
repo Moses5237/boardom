@@ -111,12 +111,14 @@ interface ConfirmProps {
   title: string;
   question: string;
   confirm?: string;
+  danger?: boolean;
   onDelete: () => void;
   onClose: () => void;
 }
 
 /** Asks before something that can't be undone. */
-export function ConfirmDialog({ title, question, confirm = strings.delete, onDelete, onClose }: ConfirmProps) {
+export function ConfirmDialog(props: ConfirmProps) {
+  const { title, question, confirm = strings.delete, danger = true, onDelete, onClose } = props;
   const id = useId();
   return (
     <Dialog title={title} describedBy={id} onClose={onClose}>
@@ -129,7 +131,7 @@ export function ConfirmDialog({ title, question, confirm = strings.delete, onDel
             </button>
             <button
               type="button"
-              className="danger"
+              className={danger ? 'danger' : undefined}
               onClick={() => {
                 close();
                 onDelete();

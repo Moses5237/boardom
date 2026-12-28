@@ -91,7 +91,7 @@ function onError(err: FastifyError | Refusal, req: FastifyRequest, reply: Fastif
     return fail(reply, 500, 'internal', 'Couldn’t do that. Try again.');
   }
   if (status === 413) return fail(reply, 413, TOO_LARGE.error, TOO_LARGE.message);
-  if (status === 415) return fail(reply, 415, 'unsupported_type', 'Send JSON.');
+  if (status === 415) return fail(reply, 415, 'unsupported_type', 'Send JSON');
   return fail(reply, status, BAD_REQUEST.error, BAD_REQUEST.message);
 }
 
@@ -183,7 +183,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     // Browsers send Origin with every change, and a page can't forge it.
     const changes = req.method !== 'GET' && req.method !== 'HEAD';
     if (changes && req.headers.origin !== config.origin) {
-      return fail(reply, 403, 'bad_origin', 'This request did not come from Boardom.');
+      return fail(reply, 403, 'bad_origin', 'This request did not come from Boardom');
     }
     return undefined;
   });
@@ -194,11 +194,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
       db.prepare('SELECT count(*) FROM sqlite_schema').get();
     } catch (err) {
       req.log.error({ err }, 'health: the database does not answer');
-      return fail(reply, 503, 'database', 'The database does not answer.');
+      return fail(reply, 503, 'database', 'The database does not answer');
     }
     if ((await freeBytes(config.dataDir)) < MIN_FREE_BYTES) {
       req.log.error('health: the disk is nearly full');
-      return fail(reply, 503, 'disk_low', 'The disk is nearly full.');
+      return fail(reply, 503, 'disk_low', 'The disk is nearly full');
     }
     return { ok: true };
   });
@@ -256,7 +256,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const read = req.method === 'GET' || req.method === 'HEAD';
     const page = read && !/^\/api(\/|$)/.test(path) && !/\.[^/]*$/.test(path);
     if (hasWeb && page) return reply.sendFile('index.html');
-    return fail(reply, 404, 'not_found', 'Not found.');
+    return fail(reply, 404, 'not_found', 'Not found');
   });
 
   return app;

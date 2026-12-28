@@ -1315,6 +1315,11 @@ select.role {
   border-top: 1px solid var(--hair);
 }
 
+.people .said {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .people .asking {
   flex-basis: 100%;
 }

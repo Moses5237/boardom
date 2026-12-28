@@ -18,15 +18,18 @@ const RELOAD = new Set(['conflict', 'forbidden', 'not_found']);
 /** What someone typed before they could only view the board: they can still copy it. */
 export function LeftDraft({ store, cardId }: { store: Pick<BoardStore, 'id' | 'userId'>; cardId: string }) {
   const [draft, setDraft] = useState(() => readDraft(store.userId, store.id, cardId));
+  const section = useRef<HTMLElement>(null);
   if (!draft) return null;
   return (
-    <section aria-label={strings.unsavedText}>
+    <section ref={section} aria-label={strings.unsavedText}>
       <h3>{strings.unsavedText}</h3>
       <p className="text">{draft.text}</p>
       <button
         type="button"
         className="outline"
         onClick={() => {
+          // The button goes with the text.
+          (section.current?.closest('dialog')?.querySelector('h2') ?? document.querySelector('h1'))?.focus();
           keepDraft(store.userId, store.id, cardId, null);
           setDraft(null);
         }}

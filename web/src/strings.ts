@@ -184,6 +184,7 @@ export const strings = {
   dueDate: 'Due date',
   removeDate: 'Remove date',
   noDate: 'No date',
+  enterDate: 'Enter a full date',
   due: (day: string) => `Due ${day}`,
   overdue: (day: string) => `Overdue ${day}`,
 
@@ -199,7 +200,7 @@ export const strings = {
     teal: 'Teal',
     blue: 'Blue',
     purple: 'Purple',
-    grey: 'Grey',
+    grey: 'Gray',
   },
   newLabel: 'New label',
   addLabel: 'Add label',

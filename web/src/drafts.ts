@@ -56,7 +56,16 @@ watchSession(() => {
   for (const key of keys()) if (!key.startsWith(`${PREFIX}${now}:`)) sessionStorage.removeItem(key);
 });
 
+/** Boards that are gone: their page showed the text, and it can't be saved any more. */
+const shown = new Set<string>();
+
+/** Whether closing the tab should ask, when there is unsaved text on this board. */
+export function warnAbout(boardId: string, yes: boolean): void {
+  if (yes) shown.delete(boardId);
+  else shown.add(boardId);
+}
+
 // They end with the tab.
 window.addEventListener('beforeunload', (e) => {
-  if (keys().length > 0) e.preventDefault();
+  if (keys().some((key) => !shown.has(key.split(':')[2] ?? ''))) e.preventDefault();
 });

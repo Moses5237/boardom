@@ -117,7 +117,8 @@ export class BoardStore {
         return;
       }
       this.saved = this.opened && details ? changeCard(fresh, this.opened, { details }) : fresh;
-      this.show(this.waiting.length ? {} : { problem: '' });
+      // It may have been gone before: they were invited (again) since.
+      this.show(this.waiting.length ? { gone: false } : { gone: false, problem: '' });
       if (this.state.board) this.onLoaded(this.state.board);
     } catch (err) {
       if (this.closed || mine !== this.loads) return;

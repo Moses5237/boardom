@@ -99,8 +99,6 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
       void sendCard(card, strings.renamingTo(title), { title });
     },
     setDue: (card: Card, due: string | null) => {
-      // The date's form starts again, and the button that was pressed goes.
-      focus('due');
       void sendCard(card, strings.dueOf(card.title), { due });
     },
     setLabel: (card: Card, label: Label, on: boolean) => {

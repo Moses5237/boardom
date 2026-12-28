@@ -12,7 +12,7 @@ import { CardFacts } from './card-facts.tsx';
 import { useCardDrops, useDraggableCard, useDroppableList } from './drag.ts';
 import type { Drop } from './drag.ts';
 import { LeftDraft } from './description.tsx';
-import { draftsOn, dropDraftsOn } from './drafts.ts';
+import { draftsOn, dropDraftsOn, warnAbout } from './drafts.ts';
 import { ConfirmDialog } from './dialog.tsx';
 import { Link, Page } from './form.tsx';
 import { Icon } from './icons.tsx';
@@ -49,6 +49,8 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
   const { board, gone, problem, refused, unsaved } = store.state;
   const [news, setNews] = useState<News | null>(null);
   const [openCard, setOpenCard] = useState<string | null>(null);
+  /** Its menu asked where to move it. */
+  const [toMove, setToMove] = useState(false);
   /** The card whose menu asked to delete it. */
   const [asked, setAsked] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
@@ -79,6 +81,10 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
       [store, moveCard],
     ),
   );
+
+  useEffect(() => {
+    if (gone) warnAbout(id, false);
+  }, [gone, id]);
 
   const retry = () => {
     focus('heading');
@@ -205,8 +211,9 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
             count={board.lists.length}
             others={board.lists.filter((l) => l !== list)}
             labels={board.labels}
-            onOpen={(cardId) => {
+            onOpen={(cardId, move = false) => {
               setOpenCard(cardId);
+              setToMove(move);
               store.openCard(cardId);
             }}
             onDelete={setAsked}
@@ -227,7 +234,7 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
       {open && (
         <CardDialog
           key={open.card.id}
-          {...{ board, store, problem, actions, canEdit }}
+          {...{ board, store, problem, actions, canEdit, toMove }}
           {...open}
           onClose={() => {
             setOpenCard(null);
@@ -251,7 +258,13 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
           {...{ boardId: id, userId, role: board.role }}
           hasDrafts={draftsOn(userId, id).length > 0}
           onStale={() => void store.load()}
-          onLeave={() => store.finish()}
+          onLeave={async () => {
+            const before = store.state.refused.length;
+            if (!(await store.finish())) return strings.finishFirst;
+            // Gone meanwhile: the page says so, with what was not saved.
+            if (store.state.gone) return strings.boardGone;
+            return store.state.refused.slice(before).join(' ');
+          }}
           onLeft={() => {
             dropDraftsOn(userId, id);
             forgetBoard(id);
@@ -292,7 +305,7 @@ interface ColumnProps {
   others: List[];
   canEdit: boolean;
   actions: Actions;
-  onOpen: (cardId: string) => void;
+  onOpen: (cardId: string, move?: boolean) => void;
   onDelete: (cardId: string) => void;
 }
 
@@ -365,7 +378,7 @@ interface FaceProps {
   marked: boolean;
   canEdit: boolean;
   actions: Actions;
-  onOpen: (cardId: string) => void;
+  onOpen: (cardId: string, move?: boolean) => void;
   onDelete: (cardId: string) => void;
 }
 
@@ -392,7 +405,15 @@ function CardFace({ card, labels, others, marked, canEdit, actions, onOpen, onDe
               { text: strings.open, icon: 'open', run: open },
               // More would not fit: the card's window has them all.
               ...(others.length > MENU_LISTS
-                ? [{ text: strings.moveOn, icon: 'move' as const, run: open }]
+                ? [
+                    {
+                      text: strings.moveOn,
+                      icon: 'move' as const,
+                      run: () => {
+                        onOpen(card.id, true);
+                      },
+                    },
+                  ]
                 : others.map((l) => ({
                     text: strings.moveTo(l.title),
                     icon: 'move' as const,

@@ -18,8 +18,8 @@ interface MembersDialogProps {
   hasDrafts: boolean;
   /** The person's role is another one now, or they are off the board: it has to be read again. */
   onStale: () => void;
-  /** Saves what is waiting. False when it can't. */
-  onLeave: () => Promise<boolean>;
+  /** Saves what is waiting. Gives the reason to stay when something was not saved. */
+  onLeave: () => Promise<string>;
   onLeft: () => void;
   onClose: () => void;
 }
@@ -37,22 +37,27 @@ export function MembersDialog(props: MembersDialogProps) {
   const [found, setFound] = useState<Members | null>(null);
   const [problem, setProblem] = useState('');
   const [note, setNote] = useState('');
+  /** The member or invite that `problem` or `note` is about: it shows there. */
+  const [about, setAbout] = useState('');
   const [leaveProblem, setLeaveProblem] = useState('');
   /** The lower role an owner picked for themselves, until they confirm it. */
   const [lower, setLower] = useState<Role | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const reads = useRef(0);
   const last = useRef<Promise<unknown>>(Promise.resolve());
   const own = found?.members.find((m) => m.id === userId)?.role;
   const isOwner = own === 'owner';
 
   const load = useCallback(async () => {
-    setFound(await call<Members>('GET', `boards/${boardId}/members`));
+    const mine = ++reads.current;
+    const answer = await call<Members>('GET', `boards/${boardId}/members`);
+    if (mine === reads.current) setFound(answer);
   }, [boardId]);
 
   /** Does it, then shows what the server has now, also when it was refused. One after the other, so that the
    *  last one asked for is the last one done. */
   const attempt = useCallback(
-    (act?: () => Promise<unknown>, done = ''): Promise<void> => {
+    (act?: () => Promise<unknown>, on = '', done = ''): Promise<void> => {
       const run = async () => {
         let why = '';
         const failed = (err: unknown) => {
@@ -63,6 +68,7 @@ export function MembersDialog(props: MembersDialogProps) {
         await act?.().catch(failed);
         const refused = why !== '';
         await load().catch(failed);
+        setAbout(on);
         setProblem(why);
         if (!refused) setNote(done);
       };
@@ -87,16 +93,32 @@ export function MembersDialog(props: MembersDialogProps) {
 
   function setRole(member: Member, wanted: Role): void {
     const change: RoleChange = { role: wanted };
-    void attempt(() => call('PATCH', `boards/${boardId}/members/${member.id}`, change), strings.saved);
+    void attempt(() => call('PATCH', `boards/${boardId}/members/${member.id}`, change), member.id, strings.saved);
   }
 
-  const remove = (path: string) => void attempt(() => evenIfGone(call('DELETE', path)));
+  const remove = (path: string, id: string) => void attempt(() => evenIfGone(call('DELETE', path)), id);
+  const inRow = [...(found?.members ?? []), ...(found?.invites ?? [])].some(({ id }) => id === about);
+  /** Beside what it is about, where the person is looking. */
+  const said = (id: string) =>
+    id === about &&
+    (problem ? (
+      <p role="alert" className="problem said">
+        {problem}
+      </p>
+    ) : (
+      note && (
+        <p aria-hidden="true" className="hint said">
+          {note}
+        </p>
+      )
+    ));
 
   async function leave(close: () => void): Promise<void> {
     setLeaveProblem('');
     try {
-      if (!(await onLeave())) {
-        setLeaveProblem(strings.finishFirst);
+      const why = await onLeave();
+      if (why) {
+        setLeaveProblem(why);
         return;
       }
       await evenIfGone(call('DELETE', `boards/${boardId}/members/${userId}`));
@@ -113,7 +135,10 @@ export function MembersDialog(props: MembersDialogProps) {
       {(close) => (
         <>
           <p role="alert" className="problem">
-            {problem}
+            {!inRow && problem}
+          </p>
+          <p role="status" className="unseen">
+            {note}
           </p>
           {!found && !problem && <p role="status">{strings.loading}</p>}
           {!found && problem && (
@@ -123,13 +148,16 @@ export function MembersDialog(props: MembersDialogProps) {
           )}
           {found && (
             <>
-              {isOwner && <InviteForm boardId={boardId} onDone={load} />}
+              {isOwner && (
+                <InviteForm
+                  boardId={boardId}
+                  onDone={() => attempt()}
+                  onStale={(err) => void attempt(() => Promise.reject(err))}
+                />
+              )}
               <h3 ref={heading} tabIndex={-1}>
                 {strings.onBoard}
               </h3>
-              <p role="status" className="hint">
-                {note}
-              </p>
               <ul className="rows people">
                 {found.members.map((m) => (
                   <li key={m.id}>
@@ -160,10 +188,11 @@ export function MembersDialog(props: MembersDialogProps) {
                         confirm={strings.remove}
                         question={strings.askRemove(m.name)}
                         onDelete={() => {
-                          remove(`boards/${boardId}/members/${m.id}`);
+                          remove(`boards/${boardId}/members/${m.id}`, m.id);
                         }}
                       />
                     )}
+                    {said(m.id)}
                   </li>
                 ))}
               </ul>
@@ -182,11 +211,12 @@ export function MembersDialog(props: MembersDialogProps) {
                           className="quiet danger"
                           aria-label={strings.removeOf(i.email)}
                           onClick={() => {
-                            remove(`invites/${i.id}`);
+                            remove(`invites/${i.id}`, i.id);
                           }}
                         >
                           {strings.remove}
                         </button>
+                        {said(i.id)}
                       </li>
                     ))}
                   </ul>
@@ -208,6 +238,7 @@ export function MembersDialog(props: MembersDialogProps) {
                   title={strings.askLower}
                   question={strings.lowerNote}
                   confirm={strings.change}
+                  danger={false}
                   onDelete={() => {
                     const me = found.members.find((m) => m.id === userId);
                     if (me) setRole(me, lower);
@@ -247,7 +278,14 @@ function RoleSelect<R extends Role>(props: { label: string; value: R; roles: R[]
 
 const INVITED: InviteRequest['role'][] = ['editor', 'viewer'];
 
-function InviteForm({ boardId, onDone }: { boardId: string; onDone: () => Promise<void> }) {
+interface InviteProps {
+  boardId: string;
+  onDone: () => Promise<void>;
+  /** They may not invite any more. The form may go, so the message shows outside it. */
+  onStale: (err: CallError) => void;
+}
+
+function InviteForm({ boardId, onDone, onStale }: InviteProps) {
   const [role, setRole] = useState<InviteRequest['role']>('editor');
   const [sent, setSent] = useState('');
   // Sent again after a lost answer, it keeps its id, so it makes no second invite.
@@ -263,13 +301,19 @@ function InviteForm({ boardId, onDone }: { boardId: string; onDone: () => Promis
           if (tried.current.email !== email || tried.current.role !== role) {
             tried.current = { id: crypto.randomUUID(), email, role };
           }
-          const made = await call<PendingInvite>('POST', `boards/${boardId}/invites`, tried.current);
+          let made: PendingInvite;
+          try {
+            made = await call<PendingInvite>('POST', `boards/${boardId}/invites`, tried.current);
+          } catch (err) {
+            if (!(err instanceof CallError) || !STALE.has(err.code)) throw err;
+            onStale(err);
+            return;
+          }
           tried.current = { id: '', email: '', role };
           // The form goes back to its first choice too.
           setRole('editor');
           setSent(strings.invitedNote(made.email));
-          // It was sent; the list can be read again later.
-          await onDone().catch(() => undefined);
+          await onDone();
         }}
       >
         <Field

@@ -126,6 +126,9 @@ test('a board that is gone ends what was waiting, and says so', async () => {
   await sending.refuse('offline');
   assert.equal(store.state.problem, '');
   assert.equal(store.state.refused.length, 1, 'what was not saved is named');
+  void store.load();
+  await (await next('GET boards/board')).answer(aBoard());
+  assert.equal(store.state.gone, false, 'back once they are invited again');
 });
 
 test('a card deleted somewhere else is missing from what is told; one not saved yet is not', async () => {

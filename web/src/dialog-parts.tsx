@@ -43,6 +43,8 @@ export function Select(props: {
   value: string;
   options: [string, string][];
   onPick: (value: string) => void;
+  /** Its `data-focus`. */
+  focusKey?: string;
 }) {
   const id = useId();
   return (
@@ -50,6 +52,7 @@ export function Select(props: {
       <label htmlFor={id}>{props.label}</label>
       <select
         id={id}
+        data-focus={props.focusKey}
         value={props.value}
         onChange={(e) => {
           props.onPick(e.target.value);

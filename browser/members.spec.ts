@@ -79,7 +79,7 @@ test('an invite can be declined, or taken back before it is answered', async ({ 
   await button(page, 'Remove bob@example.org').click();
   await expect(button(page, 'Remove bob@example.org')).toHaveCount(0);
   await button(bob, 'Join Home').click();
-  await expect(bob.getByRole('alert').filter({ hasText: 'Not found' })).toBeVisible();
+  await expect(bob.getByRole('alert').filter({ hasText: 'This invite no longer works' })).toBeVisible();
   await expect(button(bob, 'Join Home')).toHaveCount(0);
 });
 
@@ -121,12 +121,12 @@ test('an owner who is made an editor by another owner loses the buttons of one',
   await page.reload();
   await button(page, 'Members').click();
   await field(page, 'Role of Bob').selectOption('Owner');
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.said')).toHaveText('Saved');
   await bob.reload();
   await button(bob, 'Members').click();
   await expect(button(bob, 'Invite')).toBeVisible();
   await field(page, 'Role of Bob').selectOption('Can edit');
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.said')).toHaveText('Saved');
   await field(bob, 'Role of Ada').selectOption('Can view');
   await expect(bob.getByText('Only an owner can do that')).toBeVisible();
   await expect(button(bob, 'Invite')).toHaveCount(0);
@@ -175,4 +175,49 @@ test('joining works again after a lost answer, and leaving takes unsaved text al
   await button(bob, 'Leave').click();
   await expect(bob.getByText('No boards yet')).toBeVisible();
   expect(await bob.evaluate(() => Object.keys(sessionStorage).length)).toBe(0);
+});
+
+test('a board opened before joining opens after it', async ({ page }) => {
+  await bob.goto(page.url());
+  await expect(bob.getByText('Board not found')).toBeVisible();
+  await invite(page, 'Can edit');
+  await bob.getByRole('main').getByRole('link', { name: 'Boards' }).click();
+  await button(bob, 'Join Home').click();
+  await expect(heading(bob, 'Home')).toBeVisible();
+});
+
+test('a refused invite takes away the buttons of an owner; leaving first shows what was refused', async ({ page }) => {
+  await invite(page, 'Can edit');
+  await join();
+  await page.reload();
+  await button(page, 'Members').click();
+  await field(page, 'Role of Bob').selectOption('Owner');
+  await expect(page.locator('.said')).toHaveText('Saved');
+  await bob.reload();
+  await button(bob, 'Members').click();
+  await expect(button(bob, 'Invite')).toBeVisible();
+  await field(page, 'Role of Bob').selectOption('Can view');
+  await expect(field(page, 'Role of Bob')).toHaveValue('viewer');
+  await expect(page.locator('.said')).toHaveText('Saved');
+  await field(bob, 'Email').fill('eve@example.org');
+  await button(bob, 'Invite').click();
+  await expect(bob.getByText('Only an owner can do that')).toBeVisible();
+  await expect(button(bob, 'Invite')).toHaveCount(0);
+
+  await field(page, 'Role of Bob').selectOption('Can edit');
+  await expect(field(page, 'Role of Bob')).toHaveValue('editor');
+  await bob.reload();
+  await expectCards(bob, 'To do', ['milk', 'bread', 'eggs']);
+  await bob.route('**/api/**', (route) => route.abort());
+  await quickAdd(bob, 'Add card to Shop', 'cheese');
+  await expect(bob.getByText('1 change not saved yet')).toBeVisible();
+  await field(page, 'Role of Bob').selectOption('Can view');
+  await expect(field(page, 'Role of Bob')).toHaveValue('viewer');
+  await bob.unroute('**/api/**');
+  await button(bob, 'Members').click();
+  await button(bob, 'Leave board').click();
+  await button(bob, 'Leave').click();
+  await expect(bob.getByRole('dialog').getByText('Not saved: new “cheese”.')).toBeVisible();
+  await button(bob, 'Leave').click();
+  await expect(heading(bob, 'Boards')).toBeVisible();
 });

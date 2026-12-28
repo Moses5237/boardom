@@ -10,7 +10,7 @@ import type {
   RoleChange,
 } from '../../../shared/src/api.ts';
 import { LIMITS } from '../../../shared/src/limits.ts';
-import { access, roleOn } from '../boards.ts';
+import { access, roleOn, notFound } from '../boards.ts';
 import { tx } from '../db.ts';
 import { refuseFor, Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
@@ -36,13 +36,13 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { db } = ctx;
   const { count } = countersOn(ctx);
 
-  const notFound = () => new Refusal(404, 'not_found', 'Not found');
+  const noInvite = () => new Refusal(404, 'not_found', 'This invite no longer works');
   const lastOwner = () => new Refusal(409, 'last_owner', 'A board needs an owner. Make someone else an owner first.');
   const owners = (boardId: string) =>
     count("SELECT count(*) AS n FROM board_members WHERE board_id = ? AND role = 'owner'", boardId);
   /** Someone who is no longer an owner must not let people in with an invite sent before. */
   const dropInvitesBy = (boardId: string, userId: string) =>
-    db.prepare('DELETE FROM invites WHERE board_id = ? AND inviter_id = ?').run(boardId, userId);
+    db.prepare('DELETE FROM invites WHERE board_id = ? AND inviter_id = ? AND accepted = 0').run(boardId, userId);
 
   app.get<ById>('/api/boards/:id/members', byId, (req): Members => {
     const { boardId, role: own } = access(ctx, req, 'board', req.params.id, 'viewer');
@@ -145,7 +145,9 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.delete<ById>('/api/invites/:id', byId, (req, reply) => {
     access(ctx, req, 'invite', req.params.id, 'owner');
-    db.prepare('DELETE FROM invites WHERE id = ?').run(req.params.id);
+    const { changes } = db.prepare('DELETE FROM invites WHERE id = ? AND accepted = 0').run(req.params.id);
+    // They are on the board already.
+    if (!changes) throw noInvite();
     return done(reply);
   });
 
@@ -171,7 +173,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
          WHERE i.id = ? AND i.email = ? AND i.expires_at > ?`,
       )
       .get(id, address, ctx.now());
-    if (!row) throw notFound();
+    if (!row) throw noInvite();
     return row as unknown as ReturnType<typeof ownInvite>;
   }
 
@@ -179,8 +181,11 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { user } = signedIn(ctx, req);
     return tx(db, () => {
       const { boardId, title, role: given, accepted } = ownInvite(req.params.id, user.email);
-      const has = roleOn(db, boardId, user.id);
-      if (accepted && has) return { id: boardId, title, role: has };
+      if (accepted) {
+        const has = roleOn(db, boardId, user.id);
+        if (!has) throw noInvite();
+        return { id: boardId, title, role: has };
+      }
       if (count('SELECT count(*) AS n FROM board_members WHERE user_id = ?', user.id) >= LIMITS.boards) {
         throw full('An account', LIMITS.boards, 'boards');
       }
@@ -192,7 +197,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.post<ById>('/api/invites/:id/decline', byId, (req, reply) => {
     const { user } = signedIn(ctx, req);
-    if (ownInvite(req.params.id, user.email).accepted) throw notFound();
+    if (ownInvite(req.params.id, user.email).accepted) throw noInvite();
     db.prepare('DELETE FROM invites WHERE id = ?').run(req.params.id);
     return done(reply);
   });

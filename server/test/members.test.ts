@@ -37,6 +37,7 @@ test('an invited person sees who asks and for what, accepts, and is on the board
   assert.deepEqual(await waiting(bob), []);
   assert.deepEqual(await bob.send('POST', `invites/${id}/accept`), accepted, 'again, after a lost answer');
   assert.equal((await bob.send('POST', `invites/${id}/decline`)).status, 404);
+  assert.equal((await ada.send('DELETE', `invites/${id}`)).status, 404, 'too late to take back');
   assert.deepEqual((await ada.send<Members>('GET', `boards/${board}/members`)).body.invites, []);
   await ada.send('DELETE', `boards/${board}/members/${bob.id}`);
   assert.equal((await bob.send('POST', `invites/${id}/accept`)).status, 404, 'it does not let them back in');
@@ -186,4 +187,17 @@ test('only owners see addresses and invites', async (t) => {
   });
   const own = await seen(ada);
   assert.deepEqual([own.members[1]?.email, own.invites[0]?.email], ['bob@example.org', 'carl@example.org']);
+});
+
+test('accepting again still answers once the one who invited is no longer an owner', async (t) => {
+  const { person } = setUp(t);
+  const [ada, bob, carl] = [person('ada'), person('bob'), person('carl')];
+  const board = await ada.make('boards', 'Home');
+  const { id } = await invite(ada, board, 'bob');
+  await bob.send('POST', `invites/${id}/accept`);
+  const second = await invite(ada, board, 'carl');
+  await carl.send('POST', `invites/${second.id}/accept`);
+  await ada.send('PATCH', `boards/${board}/members/${carl.id}`, { role: 'owner' });
+  await carl.send('PATCH', `boards/${board}/members/${ada.id}`, { role: 'editor' });
+  assert.equal((await bob.send('POST', `invites/${id}/accept`)).status, 200);
 });
