@@ -7,7 +7,7 @@ const PATHS = {
     'M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 14.5zM8 4v12M12 4v7',
   open: 'M8 5H5.5A1.5 1.5 0 0 0 4 6.5v8A1.5 1.5 0 0 0 5.5 16h8a1.5 1.5 0 0 0 1.5-1.5V12M11.5 4H16v4.5M16 4l-6.5 6.5',
   move: 'M4 10h11M11 6l4 4-4 4',
-  bin: 'M4 6h12M8 6V4.500h4V6M5.5 6l.7 9.500h7.600l.7-9.500M8.5 9v4M11.5 9v4',
+  bin: 'M4 6h12M8 6V4.5h4V6M5.5 6l.7 9.5h7.6l.7-9.5M8.5 9v4M11.5 9v4',
   close: 'M5 5l10 10M15 5L5 15',
   more: 'M5 10h.01M10 10h.01M15 10h.01',
   plus: 'M10 4.5v11M4.5 10h11',
@@ -41,13 +41,4 @@ export function Logo({ children }: { children?: ReactNode }) {
       {children}
     </span>
   );
-}
-
-const TINTS = 8;
-
-/** A board's colour, worked out from its id so it is the same everywhere. */
-export function tintOf(id: string): string {
-  let sum = 0;
-  for (const letter of id) sum = (sum * 31 + letter.charCodeAt(0)) % 9973;
-  return `tint-${sum % TINTS}`;
 }

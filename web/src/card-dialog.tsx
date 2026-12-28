@@ -177,6 +177,7 @@ function MoveForm({ board, list, card, index, actions, close }: MoveFormProps) {
       />
       <button
         type="button"
+        className="outline"
         onClick={() => {
           close();
           actions.moveCard(card.id, listId, at);

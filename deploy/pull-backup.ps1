@@ -50,10 +50,11 @@ if (-not $Server) { throw 'Say which server: -Server ubuntu@<server>' }
 
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
 try {
-  # "<sha256>  boardom-<time>.db", written when the backup was made. No double quotes in the command: Windows PowerShell drops them.
-  $line = Invoke-Server 'cd ~/boardom-backups && ls -1 | grep -E ^boardom-.*[.]db[.]sha256$ | sort | tail -1 | xargs -r cat'
-  if ("$line" -notmatch '^([0-9a-f]{64})\s+(boardom-\d{4}-\d\d-\d\dT[0-9A-Z-]+\.db)$') { throw "No backup on the server: $line" }
-  $hash, $name = $Matches[1], $Matches[2]
+  # The newest backup, and "<sha256>  <its name>" as noted when it was made. No double quotes in the command: Windows PowerShell drops them.
+  $name, $note = Invoke-Server 'cd ~/boardom-backups && n=$(ls -1 | grep -E ^boardom-.*[.]db$ | sort | tail -1) && echo $n && if [ -f $n.sha256 ]; then cat $n.sha256; fi'
+  if ("$name" -notmatch '^boardom-\d{4}-\d\d-\d\dT[0-9A-Z-]+\.db$') { throw "No backup on the server: $name" }
+  if ("$note" -notmatch "^([0-9a-f]{64})\s+$([regex]::Escape($name))`$") { throw "No hash is noted for $name. Run backup.sh on the server again." }
+  $hash = $Matches[1]
   $copy = Join-Path $Folder "$name.enc"
 
   $kept = Get-CopyHash $copy

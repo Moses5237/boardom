@@ -31,15 +31,15 @@ Nothing is shown before it works: no search box, tabs or faces until there is a 
 - **Colour:** blue for what can be done, navy for bars, neutral for the rest. Boards, lists and labels carry small
   marks of colour, never whole backgrounds. Status has its own three: grey, amber, green, always with an icon and
   the word.
-- **Type:** Figtree, served by us. Page title 1.5rem/700, section 1rem/650, text 1rem, small facts 0.8125rem. Nothing smaller.
-- **Space** in steps of 4 px: 4, 8, 12, 16, 24, 32, 48. Corners: 8 for controls and cards, 12 for lists, 16 for windows.
+- **Type:** Figtree, served by us. Page title 1.625rem/700, section 1rem/650, text 1rem, small facts 0.8125rem. Nothing smaller.
+- **Space** in steps of 4 px: 4, 8, 12, 16, 24, 32, 48. Corners: 8 for controls, 10 for cards, 14 for lists, 16 for windows.
 - **Depth:** a shadow only for what can be moved or floats: cards, tiles, windows, the undo bar.
 - **Icons** are drawn lines from `icons.tsx`, never emoji, and never alone without a name for screen readers.
 - **Motion** under 200 ms, only to show what changed; none when the system asks for less.
-- **Empty screens** say what goes there and offer the first step.
-- **Light and dark** are both designed. Text is at least 4.5:1, edges of controls 3:1, targets 44 px.
+- **Empty screens** say so in three words, with the way to add right there.
+- **Light and dark** are both designed. Text is at least 4.5:1, edges of fields 3:1 (a button is known by its words), targets 44 px.
 - **Before a screen is done:** look at it at 1440, 768 and 390 px, light and dark, with real content: long titles, an
-  empty list, a full list.
+  empty list, a full list. And at 640 × 360, a phone on its side, where the page scrolls instead of the lists.
 
 ## Where the next features go
 

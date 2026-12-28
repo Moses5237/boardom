@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { User } from '../../shared/src/api.ts';
 import { Account } from './account.tsx';
+import { useBoardList } from './board-list.ts';
+import type { MyBoards } from './board-list.ts';
 import { BoardPage } from './board.tsx';
 import { Boards } from './boards.tsx';
 import { currentSession, openSession, watchSession } from './api.ts';
@@ -84,21 +86,26 @@ export function App() {
       </Welcome>
     ) : null;
   }
+  // A new key: nothing of one person is left when another logs in.
+  return <SignedIn key={session.user.id} path={target} user={session.user} />;
+}
+
+function SignedIn({ path, user }: { path: string; user: User }) {
+  const mine = useBoardList(path);
   return (
     <div className="shell">
-      <SidePanel path={target} user={session.user} />
-      {/* A new key: nothing of one person is left when another logs in. */}
-      <SignedInPage key={session.user.id} path={target} user={session.user} />
+      <SidePanel {...{ path, user }} boards={mine.boards ?? []} />
+      <SignedInPage {...{ path, user, mine }} />
     </div>
   );
 }
 
-function SignedInPage({ path, user }: { path: string; user: User }) {
-  if (path === '/') return <Boards />;
+function SignedInPage({ path, user, mine }: { path: string; user: User; mine: MyBoards }) {
+  if (path === '/') return <Boards {...mine} />;
   if (path === '/account') return <Account user={user} />;
   const boardId = /^\/b\/([\w-]{36})$/.exec(path)?.[1];
   // A new key: nothing of one board is left when another opens.
-  return boardId ? <BoardPage key={boardId} id={boardId} userId={user.id} /> : <NoPage />;
+  return boardId ? <BoardPage key={boardId} id={boardId} userId={user.id} mine={mine} /> : <NoPage />;
 }
 
 function NoPage() {

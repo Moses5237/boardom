@@ -7,13 +7,15 @@ interface DialogProps {
   title: string;
   /** For what has a second column. */
   wide?: boolean;
+  /** The id of what is read out after the title. */
+  describedBy?: string;
   onClose: () => void;
   /** Gets a way to close it, to call before the page behind it changes: the focus goes back then. */
   children: (close: () => void) => ReactNode;
 }
 
 /** The browser's own modal dialog: it holds the focus, closes on Esc and gives the focus back. */
-export function Dialog({ title, wide = false, onClose, children }: DialogProps) {
+export function Dialog({ title, wide = false, describedBy, onClose, children }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
@@ -29,6 +31,7 @@ export function Dialog({ title, wide = false, onClose, children }: DialogProps) 
     <dialog
       ref={dialog}
       aria-labelledby={id}
+      aria-describedby={describedBy}
       className={wide ? 'wide' : undefined}
       onClose={() => {
         // The event comes later; by then development mode may have opened it again.
@@ -103,11 +106,12 @@ interface ConfirmProps {
 
 /** Asks before deleting something from a menu. */
 export function ConfirmDialog({ title, question, onDelete, onClose }: ConfirmProps) {
+  const id = useId();
   return (
-    <Dialog title={title} onClose={onClose}>
+    <Dialog title={title} describedBy={id} onClose={onClose}>
       {(close) => (
         <>
-          <p>{question}</p>
+          <p id={id}>{question}</p>
           <div className="row end">
             <button type="button" className="outline" onClick={close}>
               {strings.cancel}

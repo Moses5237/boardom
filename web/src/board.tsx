@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Label } from '../../shared/src/api.ts';
 import { useActions } from './board-actions.ts';
 import type { Actions, News } from './board-actions.ts';
+import type { MyBoards } from './board-list.ts';
 import { BoardDialog, ListDialog } from './board-dialogs.tsx';
 import { findCard } from './board-changes.ts';
 import { useBoard } from './board-state.ts';
@@ -12,7 +13,7 @@ import { useCardDrops, useDraggableCard, useDroppableList } from './drag.ts';
 import type { Drop } from './drag.ts';
 import { ConfirmDialog } from './dialog.tsx';
 import { Link, Page } from './form.tsx';
-import { Icon, tintOf } from './icons.tsx';
+import { Icon } from './icons.tsx';
 import { LabelsDialog } from './labels.tsx';
 import { Loading } from './loading.tsx';
 import { Menu } from './menu.tsx';
@@ -20,6 +21,7 @@ import { NewsBar } from './news.tsx';
 import { QuickAdd } from './quick-add.tsx';
 import { StatusSelect } from './status.tsx';
 import { strings } from './strings.ts';
+import { tintOf } from './tint.ts';
 
 /** Moves the focus once a change is drawn: to the element with that `data-focus`, or else the heading. */
 function useFocusAfterDrawing(): (key: string) => void {
@@ -35,15 +37,27 @@ function useFocusAfterDrawing(): (key: string) => void {
   }, []);
 }
 
-export function BoardPage({ id, userId }: { id: string; userId: string }) {
+export function BoardPage({ id, userId, mine }: { id: string; userId: string; mine: MyBoards }) {
   const store = useBoard(id, userId);
   const { board, gone, problem, refused, unsaved } = store.state;
   const [news, setNews] = useState<News | null>(null);
   const [openCard, setOpenCard] = useState<string | null>(null);
+  /** The card whose menu asked to delete it. */
+  const [asked, setAsked] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
   const [labels, setLabels] = useState(false);
   const focus = useFocusAfterDrawing();
   const actions = useActions(store, id, setNews, focus);
+
+  const { named, load } = mine;
+  const title = board?.title;
+  const unread = mine.boards === null;
+  useEffect(() => {
+    if (title === undefined) return;
+    named(id, title);
+    // Once this board could be read, so can the others.
+    if (unread) load();
+  }, [id, title, unread, named, load]);
 
   const { moveCard } = actions;
   useCardDrops(
@@ -85,6 +99,7 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
 
   const canEdit = board.role !== 'viewer';
   const open = openCard === null ? null : findCard(board, openCard);
+  const asking = asked === null ? null : findCard(board, asked);
   const undoable = !news?.undo || findCard(board, news.undo.cardId) !== null;
   const cards = board.lists.flatMap((l) => l.cards);
   const [done, total] = [cards.filter((c) => c.status === 'done').length, cards.length];
@@ -171,6 +186,7 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
               setOpenCard(cardId);
               store.openCard(cardId);
             }}
+            onDelete={setAsked}
           />
         ))}
         {canEdit && (
@@ -192,6 +208,18 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
           {...open}
           onClose={() => {
             setOpenCard(null);
+          }}
+        />
+      )}
+      {asking && (
+        <ConfirmDialog
+          title={strings.deleteCard}
+          question={strings.askCard(asking.card.title)}
+          onDelete={() => {
+            actions.deleteCard(asking.card);
+          }}
+          onClose={() => {
+            setAsked(null);
           }}
         />
       )}
@@ -226,9 +254,10 @@ interface ColumnProps {
   canEdit: boolean;
   actions: Actions;
   onOpen: (cardId: string) => void;
+  onDelete: (cardId: string) => void;
 }
 
-function ListColumn({ list, labels, index, count, others, canEdit, actions, onOpen }: ColumnProps) {
+function ListColumn({ list, labels, index, count, others, canEdit, actions, onOpen, onDelete }: ColumnProps) {
   const [settings, setSettings] = useState(false);
   const section = useRef<HTMLElement>(null);
   const over = useDroppableList(section, list.id, canEdit);
@@ -263,7 +292,7 @@ function ListColumn({ list, labels, index, count, others, canEdit, actions, onOp
           {list.cards.map((card) => (
             <CardFace
               key={card.id}
-              {...{ card, labels, others, canEdit, actions, onOpen }}
+              {...{ card, labels, others, canEdit, actions, onOpen, onDelete }}
               marked={over?.before === card.id}
             />
           ))}
@@ -298,12 +327,12 @@ interface FaceProps {
   canEdit: boolean;
   actions: Actions;
   onOpen: (cardId: string) => void;
+  onDelete: (cardId: string) => void;
 }
 
-function CardFace({ card, labels, others, marked, canEdit, actions, onOpen }: FaceProps) {
+function CardFace({ card, labels, others, marked, canEdit, actions, onOpen, onDelete }: FaceProps) {
   const item = useRef<HTMLLIElement>(null);
   const dragging = useDraggableCard(item, card.id, canEdit);
-  const [asking, setAsking] = useState(false);
   const open = () => {
     onOpen(card.id);
   };
@@ -335,7 +364,7 @@ function CardFace({ card, labels, others, marked, canEdit, actions, onOpen }: Fa
                 icon: 'bin',
                 danger: true,
                 run: () => {
-                  setAsking(true);
+                  onDelete(card.id);
                 },
               },
             ]}
@@ -346,18 +375,6 @@ function CardFace({ card, labels, others, marked, canEdit, actions, onOpen }: Fa
         {card.title}
       </button>
       <CardFacts {...{ card, labels }} />
-      {asking && (
-        <ConfirmDialog
-          title={strings.deleteCard}
-          question={strings.askCard(card.title)}
-          onDelete={() => {
-            actions.deleteCard(card);
-          }}
-          onClose={() => {
-            setAsking(false);
-          }}
-        />
-      )}
     </li>
   );
 }

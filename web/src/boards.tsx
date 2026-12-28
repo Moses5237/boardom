@@ -1,32 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BoardList, BoardSummary } from '../../shared/src/api.ts';
+import { useRef } from 'react';
+import type { BoardSummary } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
 import { call } from './api.ts';
-import { CallError } from './call-error.ts';
+import type { MyBoards } from './board-list.ts';
 import { Field, Form, Link, Page } from './form.tsx';
-import { tintOf } from './icons.tsx';
 import { Loading } from './loading.tsx';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';
+import { tintOf } from './tint.ts';
 
-export function Boards() {
-  const [boards, setBoards] = useState<BoardSummary[] | null>(null);
-  const [problem, setProblem] = useState('');
+export function Boards({ boards, problem, load }: MyBoards) {
   // The same title sent again after a lost answer keeps its id, so it makes no second board.
   const tried = useRef({ id: '', title: '' });
-
-  const load = useCallback(() => {
-    call<BoardList>('GET', 'boards').then(
-      (answer) => {
-        setProblem('');
-        setBoards(answer.boards);
-      },
-      (err: unknown) => {
-        setProblem(err instanceof CallError ? err.message : strings.unexpected);
-      },
-    );
-  }, []);
-  useEffect(load, [load]);
 
   return (
     <Page title={strings.boards} className="overview">

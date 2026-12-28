@@ -130,7 +130,7 @@ test('labels are made, put on a card, changed and deleted', async ({ page }) => 
 
 test('a checklist is filled, ticked, ordered and counted on the card', async ({ page }) => {
   await button(page, 'milk').click();
-  for (const title of ['one', 'two', 'three']) await quickAdd(page, 'New item', title);
+  for (const title of ['one', 'two', 'three']) await quickAdd(page, 'Add item', title);
   await expect(items(page)).toHaveCount(3);
   await page.getByRole('checkbox', { name: 'one' }).check();
   await button(page, 'Edit item three').click();
@@ -152,9 +152,9 @@ test('a checklist is filled, ticked, ordered and counted on the card', async ({ 
 
 test('checklist changes made without a connection are sent later, with the card itself', async ({ page }) => {
   await page.route('**/api/**', (route) => route.abort());
-  await quickAdd(page, 'New card in Shop', 'cheese');
+  await quickAdd(page, 'Add card to Shop', 'cheese');
   await button(page, 'cheese').click();
-  await quickAdd(page, 'New item', 'cheddar');
+  await quickAdd(page, 'Add item', 'cheddar');
   await page.getByRole('checkbox', { name: 'cheddar' }).check();
   await button(page, 'Close').click();
   await expect(card(page, 'cheese')).toContainText('1 of 1 done');
@@ -175,7 +175,7 @@ test('a full card and the labels pass the accessibility rules on a small phone',
   await description(page).fill('Two litres.');
   await field(page, 'Due date').last().fill('2020-01-01');
   await button(page, 'Save date').click();
-  await quickAdd(page, 'New item', 'one');
+  await quickAdd(page, 'Add item', 'one');
   await page.getByRole('checkbox', { name: 'one' }).check();
   await button(page, 'Edit item one').click();
   await checkAccessible(page);

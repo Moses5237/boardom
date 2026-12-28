@@ -25,7 +25,7 @@ const SSH = `$dir = Split-Path $PSCommandPath
 if (Test-Path "$dir\\down") { exit 255 }
 $bytes = [IO.File]::ReadAllBytes("$dir\\backup")
 switch -Wildcard ($args[-1]) {
-  '*cat' { Get-Content "$dir\\note" }
+  '*fi' { '${NAME}'; Get-Content "$dir\\note" }
   'base64*' { [Convert]::ToBase64String($bytes) }
   'touch*' { 'x' | Set-Content "$dir\\touched" }
 }
@@ -82,17 +82,30 @@ test('the second copy', { skip: process.platform !== 'win32' }, async (t) => {
   });
 
   await t.test('is not taken for damaged while something else has it open', async () => {
+    const good = readFileSync(copy);
+    // Old enough to go, and newer than the one before it.
+    const locked = 'boardom-2020-02-01T03-17-00-000Z.db.enc';
+    for (const name of [old, locked]) writeFileSync(join(folder, name), good);
+    rmSync(copy);
     writeFileSync(join(bin, 'down'), '');
-    writeFileSync(join(folder, old), readFileSync(copy));
-    const lock = `$f = [IO.File]::Open('${copy}', 'Open', 'Read', 'Delete'); 'held'; [Console]::In.ReadLine()`;
+    const lock = `$f = [IO.File]::Open('${join(folder, locked)}', 'Open', 'Read', 'Delete'); 'held'; [Console]::In.ReadLine()`;
     const holder = spawn('powershell', ['-NoProfile', '-Command', lock], { stdio: ['pipe', 'pipe', 'inherit'] });
     await once(holder.stdout, 'data');
-    run('-Server', 'x');
+    const answer = run('-Server', 'x');
+    const left = readdirSync(folder);
     holder.stdin.end('\n');
     await once(holder, 'exit');
-    assert.deepEqual(readdirSync(folder), [old, `${NAME}.enc`]);
-    rmSync(join(folder, old));
+    assert.deepEqual([answer, left], [{ status: 1, touched: false }, [old, locked]]);
+    for (const name of [old, locked]) rmSync(join(folder, name));
     rmSync(join(bin, 'down'));
+    writeFileSync(copy, good);
+  });
+
+  await t.test('does not count as fresh when the newest backup has no hash noted', () => {
+    const note = readFileSync(join(bin, 'note'));
+    writeFileSync(join(bin, 'note'), '');
+    assert.deepEqual(run('-Server', 'x'), { status: 1, touched: false });
+    writeFileSync(join(bin, 'note'), note);
   });
 
   await t.test('loses its old ones even when the server is away, but never the newest that opens', () => {

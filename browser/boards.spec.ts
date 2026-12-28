@@ -139,16 +139,16 @@ test('a refused change goes back, says why, and gives the typed title back', asy
   await makeBoard(page);
   const refusal = { status: 409, json: { error: 'full', message: 'A list can hold 500 at most.' } };
   await page.route('**/api/lists/*/cards', (route) => route.fulfill(refusal));
-  await quickAdd(page, 'New card in Shop', 'cheese');
+  await quickAdd(page, 'Add card to Shop', 'cheese');
   await expect(page.getByText('Not saved: new “cheese”. A list can hold 500 at most.')).toBeVisible();
-  await expect(field(page, 'New card in Shop')).toHaveValue('cheese');
+  await expect(field(page, 'Add card to Shop')).toHaveValue('cheese');
   await expect(list(page, 'Shop').getByRole('listitem')).toHaveCount(0);
 });
 
 test('changes made while the connection is down are kept, and all sent by Try again', async ({ page }) => {
   await makeBoard(page);
   await page.route('**/api/**', (route) => route.abort());
-  for (const title of ['cheese', 'jam', 'tea']) await quickAdd(page, 'New card in Shop', title);
+  for (const title of ['cheese', 'jam', 'tea']) await quickAdd(page, 'Add card to Shop', title);
   await status(page, 'milk').selectOption('done');
   await expect(page.getByText('4 changes are not saved yet.')).toBeVisible();
   // Going elsewhere in the app and back loses nothing, and logging out waits.
@@ -216,7 +216,7 @@ test('a card whose answer was lost is not made twice by Try again', async ({ pag
     await route.fetch();
     await route.abort();
   });
-  await quickAdd(page, 'New card in Shop', 'cheese');
+  await quickAdd(page, 'Add card to Shop', 'cheese');
   await expect(page.getByText('1 change is not saved yet.')).toBeVisible();
   await page.unroute('**/api/lists/*/cards');
   await settled(page, () => button(page, 'Try again').click(), '/cards');
@@ -243,7 +243,7 @@ test('unsent changes survive a log-out in another tab, and go out when the same 
   const other = await page.context().newPage();
   await other.goto(`${server.origin}/account`);
   await page.route('**/api/**', (route) => route.abort());
-  await quickAdd(page, 'New card in Shop', 'cheese');
+  await quickAdd(page, 'Add card to Shop', 'cheese');
   await expect(page.getByText('1 change is not saved yet.')).toBeVisible();
   await button(other, 'Log out').click();
   await expect(heading(page, 'Log in')).toBeVisible();
@@ -332,4 +332,33 @@ test('the side panel leads to each board and says which one is open', async ({ p
   await expect(heading(page, 'Boards')).toBeVisible();
   await panel.getByRole('link', { name: 'Home' }).click();
   await expect(heading(page, 'Home')).toBeVisible();
+});
+
+test('adding with the button leaves the focus where the next title is typed', async ({ page }) => {
+  await makeBoard(page);
+  const next = field(page, 'Add card to Shop');
+  await next.fill('jam');
+  await page.keyboard.press('Tab');
+  await expect(list(page, 'Shop').getByRole('button', { name: 'Add card' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expectCards(page, 'Shop', ['jam']);
+  await expect(next).toBeFocused();
+});
+
+test('a new board title shows in the side panel at once', async ({ page }) => {
+  await makeBoard(page);
+  await button(page, 'Board settings').click();
+  await field(page, 'Title').fill('House');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('navigation', { name: 'Boards' }).getByRole('link', { name: 'House' })).toBeVisible();
+});
+
+test('on a phone on its side the board has room, and the page scrolls to the rest', async ({ page }) => {
+  await makeBoard(page);
+  await page.setViewportSize({ width: 640, height: 360 });
+  const cards = list(page, 'To do').getByRole('list');
+  expect(await cards.evaluate((ul) => ul.scrollHeight - ul.clientHeight)).toBeLessThanOrEqual(1);
+  await field(page, 'Add card to To do').scrollIntoViewIfNeeded();
+  await expect(field(page, 'Add card to To do')).toBeInViewport();
+  await checkAccessible(page);
 });

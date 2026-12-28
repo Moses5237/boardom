@@ -1,23 +1,18 @@
-import { useEffect, useState } from 'react';
-import type { BoardList, BoardSummary, User } from '../../shared/src/api.ts';
-import { call } from './api.ts';
+import type { BoardSummary, User } from '../../shared/src/api.ts';
 import { Link } from './form.tsx';
-import { Icon, Logo, tintOf } from './icons.tsx';
+import { Icon, Logo } from './icons.tsx';
 import { initials } from './initials.ts';
 import { strings } from './strings.ts';
+import { tintOf } from './tint.ts';
+
+interface SidePanelProps {
+  path: string;
+  user: User;
+  boards: BoardSummary[];
+}
 
 /** The way around: the person's boards and their account. On a phone it is a bar with the logo and the account. */
-export function SidePanel({ path, user }: { path: string; user: User }) {
-  const [boards, setBoards] = useState<BoardSummary[]>([]);
-  useEffect(() => {
-    // Read again on each page. When that fails the last ones stay: the page itself says what is wrong.
-    call<BoardList>('GET', 'boards').then(
-      (answer) => {
-        setBoards(answer.boards);
-      },
-      () => undefined,
-    );
-  }, [path]);
+export function SidePanel({ path, user, boards }: SidePanelProps) {
   const here = (to: string) => (path === to ? 'page' : undefined);
   return (
     <header>
