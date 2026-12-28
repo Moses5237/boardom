@@ -39,20 +39,33 @@ const evenIfGone = (sent: Promise<unknown>) =>
     if (!(err instanceof CallError) || err.code !== 'not_found') throw err;
   });
 
-/** What people do on a board. `focus` names what takes the focus when the change is drawn. */
-function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => void, focus: (key: string) => void) {
+/** The page that shows the board. */
+interface Shown {
+  tell: (news: News) => void;
+  /** Names what takes the focus when the change is drawn. */
+  focus: (key: string) => void;
+  /** Told of a card that is made or changed here. */
+  touch: (cardId: string) => void;
+  /** Whether the filter lets it through. */
+  isShown: (card: Card) => boolean;
+}
+
+/** What people do on a board. */
+function actionsOn(store: BoardStore, boardId: string, { tell, focus, touch, isShown }: Shown) {
   const sendMove = (card: Card, listId: string, place: Place) =>
     store.change({
       label: strings.movingOf(card.title),
       apply: (b) => moveCard(b, card.id, listId, place),
       send: (request) => request('POST', `cards/${card.id}/move`, { listId, ...place }),
     });
-  const sendCard = (card: Card, label: string, what: Partial<Card>) =>
-    store.change({
+  const sendCard = (card: Card, label: string, what: Partial<Card>) => {
+    touch(card.id);
+    return store.change({
       label,
       apply: (b) => changeCard(b, card.id, what),
       send: (request) => request('PATCH', `cards/${card.id}`, what),
     });
+  };
   /** What was typed for cards that are gone goes too. */
   const dropDrafts = (cards: Card[]) => (saved: boolean) => {
     if (saved) for (const { id } of cards) dropCardDrafts(store.userId, boardId, id);
@@ -72,9 +85,9 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
   });
 
   return {
-    addCard: (listId: string, title: string, id: string = crypto.randomUUID()) => {
+    addCard: (listId: string, title: string) => {
       const card: Card = {
-        id,
+        id: crypto.randomUUID(),
         title,
         status: 'waiting',
         due: null,
@@ -85,6 +98,7 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
         items: 0,
         details: { description: '', revision: 0, checklist: [] },
       };
+      touch(card.id);
       return store.change({
         label: strings.addingOf(title),
         apply: (b) => addCard(b, listId, card),
@@ -105,6 +119,7 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
       void sendCard(card, strings.dueOf(card.title), { due });
     },
     setAssignee: (card: Card, { id, name }: Named, on: boolean) => {
+      touch(card.id);
       void store.change({
         label: strings.assigneeOn(name, card.title),
         apply: (b) => setAssignee(b, card.id, id, on),
@@ -115,6 +130,7 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
       });
     },
     setLabel: (card: Card, label: Label, on: boolean) => {
+      touch(card.id);
       void store.change({
         label: strings.labelOn(label.name, card.title),
         apply: (b) => setLabel(b, card.id, label.id, on),
@@ -194,13 +210,17 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
       const of = to.cards.filter((c) => c.id !== cardId).length + 1;
       focus(`card:${cardId}`);
       tellWhen(sendMove(card, listId, placeAt(to.cards, cardId, index)), {
-        text: strings.moved(card.title, to.title, index + 1, of),
+        // Among hidden cards its place says nothing.
+        text: to.cards.every(isShown)
+          ? strings.moved(card.title, to.title, index + 1, of)
+          : strings.movedTo(card.title, to.title),
         undo: undoing(cardId, () => sendMove(card, list.id, back)),
       });
     },
     deleteCard: (card: Card) => {
       const at = store.state.board && findCard(store.state.board, card.id);
-      const near = at && (at.list.cards[at.index + 1] ?? at.list.cards[at.index - 1]);
+      const near =
+        at && (at.list.cards.slice(at.index + 1).find(isShown) ?? at.list.cards.slice(0, at.index).findLast(isShown));
       if (at) focus(near ? `card:${near.id}` : `add:${at.list.id}`);
       void store
         .change({

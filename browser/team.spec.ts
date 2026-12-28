@@ -301,6 +301,8 @@ test('after a lost answer, a change back to the first text is sent too', async (
   await expect(comments(page).getByText('No connection')).toBeVisible();
   await button(page, 'Cancel').click();
   await expect(comments(page).getByText('second')).toBeVisible();
+  // That look has failed: one that got through would show what the server has.
+  await expect(comments(page).getByText('No connection')).toBeVisible();
   await page.unrouteAll();
   await edit();
   await settled(page, () => button(page, 'Save comment').click(), '/api/comments/');

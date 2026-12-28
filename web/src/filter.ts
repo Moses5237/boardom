@@ -11,8 +11,11 @@ export interface Filter {
 
 export const NO_FILTER: Filter = { text: '', status: '', label: '', person: '' };
 
-/** Small letters without accents, or points in Hebrew, so that either way of writing is found. */
-const plain = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+/** Accents, and the points of Hebrew. Not every mark: in Hindi they are vowels. */
+const MARKS = /[\u0300-\u036f\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]/g;
+
+/** Small letters without those, so that either way of writing is found. */
+const plain = (text: string) => text.normalize('NFKD').replace(MARKS, '').toLowerCase();
 
 /** Without a label or person that has gone from the board: nobody could take that choice back. */
 export function stillThere(filter: Filter, { labels, members }: Board): Filter {

@@ -74,7 +74,7 @@ test('a label can be filtered by, and stops doing so when it is deleted', async 
   await expect(button(page, 'Clear')).toHaveCount(0);
 });
 
-test('on a phone the choices are behind a button, and stay in sight while one is in use', async ({ page }) => {
+test('on a phone the choices are behind a button, which says how many are in use', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   const choice = field(page, 'Filter by status');
   await expect(choice).toBeHidden();
@@ -82,8 +82,11 @@ test('on a phone the choices are behind a button, and stay in sight while one is
   await button(page, 'Filter').click();
   await choice.selectOption('Done');
   await expectCards(page, 'To do', []);
-  await look(page, 'phone-open');
   await checkAccessible(page);
+  await button(page, 'Filter (1)').click();
+  await expect(choice).toBeHidden();
+  await expect(said(page)).toHaveText('No cards match');
+  await look(page, 'phone-on');
   await page.reload();
   await expect(choice).toBeHidden();
   await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
@@ -121,4 +124,37 @@ test('a card dragged past hidden ones lands beside the one that shows', async ({
   await expectCards(page, 'To do', ['milk', 'tea', 'bread', 'eggs']);
   await page.reload();
   await expectCards(page, 'To do', ['milk', 'tea', 'bread', 'eggs']);
+});
+
+test('a card changed here stays until the filter is changed, and the focus stays on it', async ({ page }) => {
+  const filter = field(page, 'Filter by status');
+  await filter.selectOption('Waiting');
+  await status(page, 'bread').focus();
+  await status(page, 'bread').selectOption('working');
+  await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
+  await expect(status(page, 'bread')).toBeFocused();
+  await button(page, 'eggs').click();
+  await field(page, 'Status of eggs').last().selectOption('done');
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'eggs')).toBeFocused();
+  await filter.selectOption('Done');
+  await expectCards(page, 'To do', ['eggs']);
+});
+
+test('after deleting a card the focus goes to the nearest one that shows', async ({ page }) => {
+  await field(page, 'Search cards').fill('k');
+  await quickAdd(page, 'Add card to To do', 'cake');
+  await expectCards(page, 'To do', ['milk', 'cake']);
+  await button(page, 'Actions for milk').click();
+  await page.getByRole('menuitem', { name: 'Delete card' }).click();
+  await button(page, 'Delete').click();
+  await expect(button(page, 'cake')).toBeFocused();
+  await quickAdd(page, 'Add card to To do', 'tea');
+  await button(page, 'Clear').click();
+  await field(page, 'Search cards').fill('a');
+  await expectCards(page, 'To do', ['bread', 'cake', 'tea']);
+  await button(page, 'Actions for tea').click();
+  await page.getByRole('menuitem', { name: 'Delete card' }).click();
+  await button(page, 'Delete').click();
+  await expect(button(page, 'cake')).toBeFocused();
 });

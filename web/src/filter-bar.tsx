@@ -19,9 +19,9 @@ interface FilterBarProps {
 export function FilterBar({ board, filter, shown, total, onChange }: FilterBarProps) {
   const search = useRef<HTMLInputElement>(null);
   const on = isOn(filter);
-  /** On a phone the choices are behind a button, unless one of them is in use. */
+  /** On a phone the choices are behind a button. */
   const [open, setOpen] = useState(false);
-  const chosen = Boolean(filter.status || filter.label || filter.person);
+  const chosen = [filter.status, filter.label, filter.person].filter(Boolean).length;
   const pick = (what: 'status' | 'label' | 'person', name: string, any: string, options: [string, string][]) => (
     <select
       aria-label={name}
@@ -40,7 +40,7 @@ export function FilterBar({ board, filter, shown, total, onChange }: FilterBarPr
     </select>
   );
   return (
-    <search className={open || chosen ? 'filters open' : 'filters'}>
+    <search className={open ? 'filters open' : 'filters'}>
       <input
         ref={search}
         type="search"
@@ -52,18 +52,16 @@ export function FilterBar({ board, filter, shown, total, onChange }: FilterBarPr
           onChange({ ...filter, text: e.target.value });
         }}
       />
-      {!chosen && (
-        <button
-          type="button"
-          className="outline more"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-          }}
-        >
-          {strings.filter}
-        </button>
-      )}
+      <button
+        type="button"
+        className="outline more"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        {chosen ? strings.filterOn(chosen) : strings.filter}
+      </button>
       {pick(
         'status',
         strings.byStatus,

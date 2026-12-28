@@ -99,17 +99,23 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
   const [labels, setLabels] = useState(false);
   const [members, setMembers] = useState(false);
   const [wanted, setWanted] = useState(NO_FILTER);
-  /** Cards made here since the filter was set: they show until it is changed. */
-  const [made, setMade] = useState<ReadonlySet<string>>(new Set());
+  /** Cards made or changed here since the filter was set. They show until it is changed: one that went at the
+   *  first step would take the focus along, and seem lost. */
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const touch = useCallback((id: string) => {
+    setTouched((now) => new Set([...now, id]));
+  }, []);
   const filter = board ? stillThere(wanted, board) : wanted;
+  // It doesn't come back by itself.
+  if (filter.label !== wanted.label || filter.person !== wanted.person) setWanted(filter);
   const matches = matching(filter);
-  const isShown = (card: Card) => matches(card) || made.has(card.id);
+  const isShown = (card: Card) => matches(card) || touched.has(card.id);
   const latest = useRef(isShown);
   useEffect(() => {
     latest.current = isShown;
   });
   const focus = useFocusAfterDrawing();
-  const actions = useActions(store, id, setNews, focus);
+  const actions = useActions(store, id, { tell: setNews, focus, touch, isShown: (card) => latest.current(card) });
   useKeepFocus(besideLost);
 
   const { named, load } = mine;
@@ -228,6 +234,8 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
   const [done, total] = [cards.filter((c) => c.status === 'done').length, cards.length];
   const closeCard = (cardKey: string) => {
     setOpenCard(null);
+    // The browser gives the focus back to the card, unless someone's change took it out of the filter.
+    if (!document.querySelector(`[data-focus="${cardKey}"]`)) focus(cardKey);
     if (cardId === null) return;
     // Not Back: the focus is moved here.
     led.current = null;
@@ -326,7 +334,7 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
           shown={cards.filter(isShown).length}
           onChange={(next) => {
             setWanted(next);
-            setMade(new Set());
+            setTouched(new Set());
           }}
         />
       )}
@@ -337,11 +345,6 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
             key={list.id}
             {...{ list, index, canEdit, actions }}
             shown={list.cards.filter(isShown)}
-            onAdd={(title) => {
-              const cardId = crypto.randomUUID();
-              if (isOn(filter)) setMade((now) => new Set([...now, cardId]));
-              return actions.addCard(list.id, title, cardId);
-            }}
             count={board.lists.length}
             others={board.lists.filter((l) => l !== list)}
             labels={board.labels}
@@ -464,7 +467,6 @@ interface ColumnProps {
   list: List;
   /** Its cards that the filter lets through. */
   shown: Card[];
-  onAdd: (title: string) => Promise<boolean>;
   labels: Label[];
   members: Named[];
   index: number;
@@ -480,8 +482,7 @@ interface ColumnProps {
 }
 
 function ListColumn(props: ColumnProps) {
-  const { list, shown, onAdd, labels, members, index, count, others, canEdit, actions, onOpen, onDelete, onLost } =
-    props;
+  const { list, shown, labels, members, index, count, others, canEdit, actions, onOpen, onDelete, onLost } = props;
   const [settings, setSettings] = useState(false);
   const section = useRef<HTMLElement>(null);
   const over = useDroppableList(section, list.id, canEdit);
@@ -536,7 +537,7 @@ function ListColumn(props: ColumnProps) {
           label={strings.newCardTitle(list.title)}
           button={strings.addCard}
           focusKey={`add:${list.id}`}
-          onAdd={onAdd}
+          onAdd={(title) => actions.addCard(list.id, title)}
           onLost={onLost}
         />
       )}

@@ -242,3 +242,18 @@ test('when someone deletes a comment that is being changed, the text and the foc
   await expect(comments(bob).getByText('first, changed')).toBeVisible();
   await expect(comments(bob).getByRole('heading', { name: 'Comments' })).toBeFocused();
 });
+
+test('what the other changes leaves a filter at once, also while it is open, and the focus is kept', async ({
+  page,
+}) => {
+  await bobJoins(page);
+  await field(page, 'Filter by status').selectOption('Waiting');
+  await button(page, 'bread').click();
+  await status(bob, 'bread').selectOption('done');
+  await expectCards(page, 'To do', ['milk', 'eggs']);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(heading(page, 'Home')).toBeFocused();
+  await status(bob, 'bread').selectOption('waiting');
+  await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
+});
