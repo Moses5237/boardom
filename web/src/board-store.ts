@@ -33,7 +33,7 @@ interface BoardState {
 }
 
 /** Another kind of news is from a newer server: the board is read instead. */
-const KINDS = new Set<string>(['head', 'lists', 'card', 'cardGone'] satisfies BoardNews['kind'][]);
+const KINDS: Record<BoardNews['kind'], true> = { head: true, lists: true, card: true, cardGone: true };
 
 /** Nothing is wrong with the change itself: it is kept, to be sent again. */
 const PASSING = new Set(['signed_out', 'offline', 'busy', 'too_many_tries', 'unexpected']);
@@ -125,8 +125,9 @@ export class BoardStore implements BoardListener {
   };
 
   readonly news = (news: BoardNews, seq: number) => {
-    if (!KINDS.has(news.kind)) {
+    if (!Object.hasOwn(KINDS, news.kind)) {
       void this.load();
+      this.tellNews(null);
       return;
     }
     if (this.reading) this.told.push({ news, seq });
@@ -271,6 +272,7 @@ export class BoardStore implements BoardListener {
         return;
       }
       this.saved = null;
+      this.early = null;
       const lost = this.waiting.map((change) => strings.notSaved(change.label, strings.boardGone));
       this.giveUp();
       this.show({ gone: true, refused: [...this.state.refused, ...lost] });

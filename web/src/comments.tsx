@@ -170,7 +170,9 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
       const at = found?.comments.findIndex((c) => c.id === id) ?? -1;
       const next = found?.comments[at + 1] ?? found?.comments[at - 1];
       // Unless they went on elsewhere meanwhile.
-      const stayed = document.activeElement === document.body || lineOf(id)?.contains(document.activeElement);
+      const focused = document.activeElement;
+      // The heading has it when the news came before this answer.
+      const stayed = focused === document.body || focused === heading.current || lineOf(id)?.contains(focused);
       apply((now) => removeComment(now, id));
       if (stayed) focusOn(next?.id);
       // The card says how many there are.

@@ -232,7 +232,7 @@ export class LiveLink {
       return;
     }
     // Of a board that was on screen before.
-    if (message.board !== this.board?.id) return;
+    if (!this.board || message.board !== this.board.id) return;
     const { listener } = this.board;
     if (message.kind === 'ready') listener.ready(message.seq);
     else if (message.kind === 'gone') listener.gone();

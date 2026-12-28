@@ -118,7 +118,8 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
     led.current = cardId;
     if (cardId === null) {
       if (before === null) return;
-      // Back was pressed.
+      // Back was pressed. Of a card that is gone, the text was shown.
+      if (store.state.board && !findCard(store.state.board, before)) dropCardDrafts(userId, id, before);
       setOpenCard((now) => (now === before ? null : now));
       focus(`card:${before}`);
       return;
@@ -128,7 +129,7 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
     void store.openCard(cardId).then(() => {
       setLooked(cardId);
     });
-  }, [cardId, store, focus]);
+  }, [cardId, store, focus, userId, id]);
 
   /** The title of the open card, for when someone deletes it. */
   const shown = useRef({ id: '', title: '' });
@@ -326,7 +327,8 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
             onDelete={setAsked}
             onLost={(typed) => {
               const now = store.state.board;
-              if (now && !now.lists.some((l) => l.id === list.id)) {
+              if (!now) store.refuse(strings.addingOf(typed), strings.boardGone);
+              else if (!now.lists.some((l) => l.id === list.id)) {
                 store.refuse(strings.addingOf(typed), strings.listDeleted);
               }
             }}

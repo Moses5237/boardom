@@ -418,12 +418,9 @@ test('someone hears when an invite or a board they see goes', async (t) => {
 
   await inviteBy(ada);
   await hears('renamed', () => ada.send('PATCH', `boards/${board}`, { title: 'Work' }));
-  const before = count();
-  await ada.send('PATCH', `boards/${board}`, { title: 'Work' });
   db.exec('DELETE FROM invites');
   join(board, cid.id, 'owner');
   await inviteBy(cid);
-  assert.equal(count(), before + 1, 'the same name again is no news');
   await hears('the inviter is no owner now', () => ada.send('PATCH', member, { role: 'viewer' }));
   await ada.send('PATCH', member, { role: 'owner' });
   await inviteBy(cid);
@@ -433,6 +430,27 @@ test('someone hears when an invite or a board they see goes', async (t) => {
   const accepted = await inviteBy(ada);
   await hears('accepted on another tab', () => bob.send('POST', `invites/${accepted}/accept`));
   await hears('deleted, while a member', () => ada.send('DELETE', `boards/${board}`));
+});
+
+test('a board given the name it has is no news; other names count for the limit on changes', async (t) => {
+  const { person, app, db } = await listening(t);
+  const ada = person('ada');
+  const board = await ada.make('boards', 'Home');
+  const rename = async (title: string) => {
+    const { statusCode, headers } = await app.inject({
+      method: 'PATCH',
+      url: `/api/boards/${board}`,
+      payload: { title },
+      headers: { origin: ORIGIN, authorization: `Bearer ${ada.token}` },
+    });
+    return [statusCode, Number(headers['x-board-seq'])];
+  };
+  const first = await rename('Work');
+  assert.equal(first[0], 204);
+  assert.deepEqual(await rename('Work'), first);
+  db.exec('UPDATE rate_limits SET count = 2000');
+  assert.equal((await rename('Home'))[0], 429);
+  assert.deepEqual(await rename('Work'), first);
 });
 
 test('however a session ends, its connections end', async (t) => {
