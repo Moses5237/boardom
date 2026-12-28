@@ -83,8 +83,9 @@ export const strings = {
     {
       title: 'Deleting',
       text: [
-        'What you delete is gone from Boardom at once. Delete account, on the Account page, takes your account and your boards.',
+        'What you delete disappears from Boardom at once, and is wiped from its database within about an hour. Delete account, on the Account page, takes your account and your boards.',
         'Backups are made every night and hold deleted things for up to 30 days more.',
+        'An encrypted copy is kept on another computer. Its old backups go when that computer is next on.',
       ],
     },
   ],

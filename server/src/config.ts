@@ -90,7 +90,8 @@ function readSignup(env: Env): boolean {
   return raw === 'open';
 }
 
-function readSmtp(env: Env): Smtp | undefined {
+/** Also used alone by send-alert.ts: a mistake in another setting must not stop the warning about it. */
+export function readSmtp(env: Env): Smtp | undefined {
   const host = text(env, 'BOARDOM_SMTP_HOST', '');
   if (!host) return undefined;
   const required = (name: string) => {

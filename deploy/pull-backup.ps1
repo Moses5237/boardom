@@ -5,7 +5,7 @@ runs it: on another computer, or as another person, the copies can't be opened.
   powershell -File pull-backup.ps1 -Server ubuntu@<server>            fetches the newest backup
   powershell -File pull-backup.ps1 -Open <file.db.enc> -To <file.db>  opens a copy again
 
-Copies older than 30 days are deleted, but only after a new one has arrived.
+Each run deletes copies that are 30 days old, but never the newest one.
 #>
 param(
   [string]$Server,
@@ -26,6 +26,10 @@ function Open-Copy([string]$Path) {
   # The comma keeps it an array of bytes.
   , [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($Path), $purpose, $account)
 }
+function Test-Copy([string]$Path, [string]$Hash) {
+  if (-not (Test-Path -LiteralPath $Path)) { return $false }
+  try { (Get-Sha256 (Open-Copy $Path)) -eq $Hash } catch { $false }
+}
 function Invoke-Server([string]$Command) {
   $answer = & ssh -o BatchMode=yes -o ConnectTimeout=20 $Server $Command
   if ($LASTEXITCODE -ne 0) { throw "The server did not answer: ssh ended with $LASTEXITCODE" }
@@ -43,25 +47,28 @@ if ($Open) {
 if (-not $Server) { throw 'Say which server: -Server ubuntu@<server>' }
 
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
-# "<sha256>  boardom-<time>.db". No double quotes in the command: Windows PowerShell drops them.
-$line = Invoke-Server 'cd ~/boardom-backups && ls -1 | grep -E ^boardom-.*[.]db$ | sort | tail -1 | xargs -r sha256sum'
-if ("$line" -notmatch '^([0-9a-f]{64})\s+(boardom-(\d{4}-\d\d-\d\d)T[0-9A-Z-]+\.db)$') { throw "No backup on the server: $line" }
-$hash, $name = $Matches[1], $Matches[2]
-$copy = Join-Path $Folder "$name.enc"
+try {
+  # "<sha256>  boardom-<time>.db". No double quotes in the command: Windows PowerShell drops them.
+  $line = Invoke-Server 'cd ~/boardom-backups && ls -1 | grep -E ^boardom-.*[.]db$ | sort | tail -1 | xargs -r sha256sum'
+  if ("$line" -notmatch '^([0-9a-f]{64})\s+(boardom-\d{4}-\d\d-\d\dT[0-9A-Z-]+\.db)$') { throw "No backup on the server: $line" }
+  $hash, $name = $Matches[1], $Matches[2]
+  $copy = Join-Path $Folder "$name.enc"
 
-if (-not (Test-Path -LiteralPath $copy)) {
-  # As text, so it never lies on this disk unencrypted.
-  $text = (Invoke-Server "base64 -w 0 ~/boardom-backups/$name") -join ''
-  $bytes = [Convert]::FromBase64String($text)
-  if ((Get-Sha256 $bytes) -ne $hash) { throw "$name did not arrive whole" }
-  [IO.File]::WriteAllBytes("$copy.part", [Security.Cryptography.ProtectedData]::Protect($bytes, $purpose, $account))
-  if ((Get-Sha256 (Open-Copy "$copy.part")) -ne $hash) { throw "The copy of $name can't be opened again" }
-  Move-Item -LiteralPath "$copy.part" -Destination $copy
+  if (-not (Test-Copy $copy $hash)) {
+    # As text, so it never lies on this disk unencrypted.
+    $text = (Invoke-Server "base64 -w 0 ~/boardom-backups/$name") -join ''
+    $bytes = [Convert]::FromBase64String($text)
+    if ((Get-Sha256 $bytes) -ne $hash) { throw "$name did not arrive whole" }
+    [IO.File]::WriteAllBytes("$copy.part", [Security.Cryptography.ProtectedData]::Protect($bytes, $purpose, $account))
+    if (-not (Test-Copy "$copy.part" $hash)) { throw "The copy of $name can't be opened again" }
+    Move-Item -Force -LiteralPath "$copy.part" -Destination $copy
+  }
+  Invoke-Server 'touch ~/boardom-backups/last-pull' | Out-Null
+  Write-Output "Kept: $copy"
+} finally {
+  # Also when nothing new came.
+  Remove-Item -Path (Join-Path $Folder 'boardom-*.db.enc.part')
+  $oldest = (Get-Date).ToUniversalTime().AddDays(-30).ToString('yyyy-MM-dd')
+  Get-ChildItem -LiteralPath $Folder -Filter 'boardom-*.db.enc' | Sort-Object Name -Descending | Select-Object -Skip 1 |
+    Where-Object { $_.Name.Substring(8, 10) -le $oldest } | Remove-Item
 }
-
-$oldest = (Get-Date).ToUniversalTime().AddDays(-30).ToString('yyyy-MM-dd')
-Get-ChildItem -LiteralPath $Folder -Filter 'boardom-*.db.enc' |
-  Where-Object { $_.Name -ne "$name.enc" -and $_.Name.Substring(8, 10) -lt $oldest } |
-  Remove-Item
-Invoke-Server 'touch ~/boardom-backups/last-pull' | Out-Null
-Write-Output "Kept: $copy"

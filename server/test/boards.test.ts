@@ -10,6 +10,7 @@ import { LIMITS } from '../../shared/src/limits.ts';
 import { buildApp } from '../src/app.ts';
 import { readConfig } from '../src/config.ts';
 import { migrate, MIGRATIONS, openDb, tx } from '../src/db.ts';
+import { keepPurged } from '../src/purge.ts';
 import { HOUR } from '../src/limits.ts';
 import { startSession } from '../src/sessions.ts';
 
@@ -587,12 +588,15 @@ test('what is deleted can no longer be read in the database file', (t) => {
   db.prepare(
     "INSERT INTO cards (id, list_id, title, position, created_at, description) VALUES ('c', 'l', ?, 0, 0, ?)",
   ).run('secret title', 'secret text '.repeat(1000));
-  const found = () => {
-    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    return readFileSync(file).includes('secret t');
+  const errors: unknown[] = [];
+  const hourly = () => {
+    keepPurged(db, { error: (what) => errors.push(what) })();
   };
-  assert.equal(found(), true);
+  const found = () => [file, `${file}-wal`].map((path) => readFileSync(path).includes('secret t'));
+  hourly();
+  assert.deepEqual(found(), [true, false]);
   db.exec('DELETE FROM boards');
-  assert.equal(found(), false);
+  hourly();
+  assert.deepEqual([found(), errors], [[false, false], []]);
   db.close();
 });

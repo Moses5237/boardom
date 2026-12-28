@@ -37,7 +37,7 @@ function setUp(t: TestContext) {
   command('curl', '[ ! -f "$HOME/down" ]');
   command(
     'docker',
-    '[ ! -f "$HOME/no-mail" ] || exit 1\nwhile [ $# -gt 2 ]; do shift; done\nprintf "%s|%s" "$1" "$2" >"$HOME/mail"',
+    '[ ! -f "$HOME/no-mail" ] || exit 1\nwhile [ $# -gt 3 ]; do shift; done\nprintf "%s|%s|%s" "$1" "$2" "$3" >"$HOME/mail"',
   );
   const age = (path: string, hours: number) => {
     const then = new Date(Date.now() - hours * HOUR);
@@ -60,12 +60,17 @@ test('no mail while all is well, one when the site goes down, one when it is bac
   const { at, age, run } = setUp(t);
   assert.deepEqual(run(), { status: 0, mail: null });
   writeFileSync(at('down'), '');
-  assert.match(run().mail ?? '', /^ada@example\.org\|- https:\/\/b\.example does not answer/);
+  assert.match(run().mail ?? '', /^ada@example\.org\|Boardom needs a look\|- https:\/\/b\.example does not answer/);
   assert.equal(run().mail, null, 'said once');
   age('boardom-backups/watch-state', 25);
   assert.match(run().mail ?? '', /does not answer/, 'and again after a day');
   rmSync(at('down'));
-  assert.match(run().mail ?? '', /Everything works again/);
+  assert.equal(run().mail, null, 'not at the first good look');
+  writeFileSync(at('down'), '');
+  assert.equal(run().mail, null, 'down again: said already');
+  rmSync(at('down'));
+  assert.equal(run().mail, null);
+  assert.match(run().mail ?? '', /\|Boardom works again\|Everything works again/);
   assert.equal(run().mail, null);
 });
 

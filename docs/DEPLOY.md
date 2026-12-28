@@ -44,7 +44,8 @@ On since 2026-12-27: one line in the server's `crontab -e`, for 03:17 UTC each n
 The owner's Windows PC fetches the newest one each day (`deploy/pull-backup.ps1`, from the task "Boardom backup").
 The copies are in `BoardomBackups` in the owner's user folder, encrypted for that Windows account: they open only on
 that PC, for that person. To use one, open it there with `-Open <file> -To <file.db>`, copy it to the server and
-restore it as below. The script deletes copies older than 30 days, as the privacy page promises.
+restore it as below. The opened file is not encrypted: delete it after use. Each run deletes copies that are 30 days
+old. If someone resets the Windows password instead of changing it, the copies may never open again.
 
 ### Warnings
 

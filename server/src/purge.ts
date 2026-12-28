@@ -13,12 +13,14 @@ export function purge(db: Db, now: number): void {
   });
 }
 
-/** Purges now and every hour. A failure (a locked database, a full disk) waits for the next hour: old
+/** Purges now and every hour, and moves the log into the file: until then what was deleted can still be
+ *  read in one of them. A failure (a locked database, a full disk) waits for the next hour: old
  *  rows are no reason to stop the site. Gives back what stops it. */
 export function keepPurged(db: Db, log: { error: (what: object, message: string) => void }): () => void {
   const run = () => {
     try {
       purge(db, Date.now());
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     } catch (err) {
       log.error({ err }, 'old rows were not purged');
     }

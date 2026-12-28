@@ -1,7 +1,7 @@
 #!/bin/sh
 # Looks whether Boardom works and is backed up, and mails BOARDOM_ALERT_TO (in .env) when that changes, and
 # once a day while something is wrong. Run by cron every 10 minutes: sh ~/boardom/deploy/watch.sh
-# It can't tell anyone when the whole server is down.
+# It can't tell anyone when the whole server is down, the mail server is, or .env lacks a required line.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
@@ -31,16 +31,23 @@ if [ -f "$dir/last-pull" ] && ! newer_than last-pull 10080; then
 fi
 
 before=$(cat "$state" 2>/dev/null || true)
+if [ -n "$problems" ]; then
+  rm -f "$state-good"
+elif [ -n "$before" ] && [ ! -f "$state-good" ]; then
+  # Well again only the second time in a row, so one that comes and goes sends no mail each time.
+  touch "$state-good"
+  exit 0
+fi
 if [ "$problems" = "$before" ] || [ "$problems" = "$before
 " ]; then
   # Said already; again after a day while it lasts.
   [ -n "$problems" ] || exit 0
   [ -n "$(find "$state" -mmin +1440)" ] || exit 0
 fi
-text=${problems:-'Everything works again.
-'}
+if [ -n "$problems" ]; then subject='Boardom needs a look'; else subject='Boardom works again'; fi
+text=${problems:-'Everything works again.'}
 # In a container of its own: the one that serves the site may be what is broken.
 docker compose run --rm --no-deps -T app node --disable-warning=ExperimentalWarning server/src/send-alert.ts \
-  "$to" "$text" </dev/null
+  "$to" "$subject" "$text" </dev/null
 # Only once it was sent, so a failed mail is tried again.
 printf %s "$problems" >"$state"
