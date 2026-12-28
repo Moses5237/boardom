@@ -51,8 +51,17 @@ export function Dialog({ title, wide = false, describedBy, onClose, children }: 
   );
 }
 
+interface DeleteButtonProps {
+  label: string;
+  /** What it is called, when several have the same label. */
+  name?: string;
+  question: string;
+  confirm?: string;
+  onDelete: () => void;
+}
+
 /** A button that asks before it deletes, and names what goes. */
-export function DeleteButton({ label, question, onDelete }: { label: string; question: string; onDelete: () => void }) {
+export function DeleteButton({ label, name, question, confirm = strings.delete, onDelete }: DeleteButtonProps) {
   const [asking, setAsking] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
   const first = useRef<HTMLButtonElement>(null);
@@ -67,6 +76,7 @@ export function DeleteButton({ label, question, onDelete }: { label: string; que
         type="button"
         ref={first}
         className="quiet danger"
+        aria-label={name}
         onClick={() => {
           ask(true);
         }}
@@ -76,7 +86,7 @@ export function DeleteButton({ label, question, onDelete }: { label: string; que
     );
   }
   return (
-    <div role="group" aria-label={label}>
+    <div role="group" aria-label={name ?? label} className="asking">
       <p role="alert">{question}</p>
       <div className="row">
         <button
@@ -90,7 +100,7 @@ export function DeleteButton({ label, question, onDelete }: { label: string; que
           {strings.cancel}
         </button>
         <button type="button" className="danger" onClick={onDelete}>
-          {strings.delete}
+          {confirm}
         </button>
       </div>
     </div>

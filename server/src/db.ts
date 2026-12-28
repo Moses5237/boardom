@@ -114,6 +114,21 @@ export const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX checklist_items_card ON checklist_items(card_id, position);
   `,
+  // 4: invites. Accepting, declining and cancelling delete the row, so a used one can't be used again.
+  `
+  CREATE TABLE invites (
+    id         TEXT PRIMARY KEY,
+    board_id   TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    email      TEXT NOT NULL CHECK (email = lower(email)),
+    role       TEXT NOT NULL CHECK (role IN ('editor', 'viewer')),
+    inviter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    UNIQUE (board_id, email)
+  ) STRICT;
+  CREATE INDEX invites_email ON invites(email);
+  CREATE INDEX invites_inviter ON invites(inviter_id);
+  `,
 ];
 
 /** How long a write waits for another process's write before it fails. */

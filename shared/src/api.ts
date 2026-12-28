@@ -188,3 +188,39 @@ export interface CardMove extends Place {
 export interface Moved {
   after: string | null;
 }
+
+// Members. Only owners see addresses and invites.
+
+export interface Member {
+  id: string;
+  name: string;
+  email?: string;
+  role: Role;
+}
+
+export interface PendingInvite {
+  id: string;
+  email: string;
+  role: Exclude<Role, 'owner'>;
+}
+
+/** GET /api/boards/:id/members */
+export interface Members {
+  members: Member[];
+  invites: PendingInvite[];
+}
+
+/** PATCH /api/boards/:id/members/:userId. 409 `last_owner` when the board would have none; the same for
+ *  DELETE, which is also how to leave. */
+export interface RoleChange {
+  role: Role;
+}
+
+/** POST /api/boards/:id/invites. 409 `already_member` or `already_invited`. An address without an account
+ *  gets the same answer as one with. */
+export type InviteRequest = PendingInvite;
+
+/** GET /api/invites: those for the person asking. POST /api/invites/:id/accept answers with a BoardSummary. */
+export interface InviteList {
+  invites: { id: string; board: string; inviter: string; role: PendingInvite['role'] }[];
+}

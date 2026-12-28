@@ -6,7 +6,7 @@ import { HOUR, overLimit } from '../limits.ts';
 import type { Limit } from '../limits.ts';
 import { oneLine } from '../text.ts';
 
-// What the routes of boards and of cards share.
+// What the routes share.
 
 /** Per person. Far above what anyone does by hand; it bounds what one account can store. */
 const CREATES: Limit = { scope: 'creates', max: 2000, windowMs: HOUR };
@@ -35,6 +35,15 @@ export function readTitle(raw: string): string {
   const clean = oneLine(raw);
   if (!clean) throw new Refusal(400, 'bad_title', 'Enter a title.');
   return clean;
+}
+
+const EMAIL = /^[!-~]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$/;
+/** Mail addresses are put between < and >, and in a header. */
+const NOT_IN_EMAIL = /[<>()[\]\\,;:"]|@.*@/;
+
+export function readEmail(raw: string): string {
+  if (!EMAIL.test(raw) || NOT_IN_EMAIL.test(raw)) throw new Refusal(400, 'bad_email', 'Enter a full email address.');
+  return raw.toLowerCase();
 }
 
 export const full = (what: string, max: number, of: string) =>

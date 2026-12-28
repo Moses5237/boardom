@@ -5,7 +5,7 @@ import type { Actions, News } from './board-actions.ts';
 import type { MyBoards } from './board-list.ts';
 import { BoardDialog, ListDialog } from './board-dialogs.tsx';
 import { findCard } from './board-changes.ts';
-import { useBoard } from './board-state.ts';
+import { forgetBoard, useBoard } from './board-state.ts';
 import type { Card, List } from './board-changes.ts';
 import { CardDialog } from './card-dialog.tsx';
 import { CardFacts } from './card-facts.tsx';
@@ -16,7 +16,9 @@ import { Link, Page } from './form.tsx';
 import { Icon } from './icons.tsx';
 import { LabelsDialog } from './labels.tsx';
 import { Loading } from './loading.tsx';
+import { MembersDialog } from './members.tsx';
 import { Menu } from './menu.tsx';
+import { go } from './navigation.ts';
 import { NewsBar } from './news.tsx';
 import { QuickAdd } from './quick-add.tsx';
 import { StatusSelect } from './status.tsx';
@@ -46,6 +48,7 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
   const [asked, setAsked] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
   const [labels, setLabels] = useState(false);
+  const [members, setMembers] = useState(false);
   const focus = useFocusAfterDrawing();
   const actions = useActions(store, id, setNews, focus);
 
@@ -112,6 +115,15 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
   const tools = (
     <div className="row tools">
       {!canEdit && <p className="tag">{strings.viewOnly}</p>}
+      <button
+        type="button"
+        className="outline"
+        onClick={() => {
+          setMembers(true);
+        }}
+      >
+        <Icon name="people" /> {strings.members}
+      </button>
       {canEdit && (
         <button
           type="button"
@@ -220,6 +232,19 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
           }}
           onClose={() => {
             setAsked(null);
+          }}
+        />
+      )}
+      {members && (
+        <MembersDialog
+          {...{ boardId: id, userId, isOwner: board.role === 'owner' }}
+          onOwnRole={() => void store.load()}
+          onLeft={() => {
+            forgetBoard(id);
+            go('/', 'replace');
+          }}
+          onClose={() => {
+            setMembers(false);
           }}
         />
       )}

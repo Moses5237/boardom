@@ -4,77 +4,18 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
-import type { ApiError, Board, BoardList, Card, CardDetails, Moved, Role, Status } from '../../shared/src/api.ts';
+import type { ApiError, BoardList, Card, CardDetails, Moved, Role, Status } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
-import { buildApp } from '../src/app.ts';
-import { readConfig } from '../src/config.ts';
-import { migrate, MIGRATIONS, openDb, tx } from '../src/db.ts';
+import { migrate, MIGRATIONS, openDb } from '../src/db.ts';
 import { keepPurged } from '../src/purge.ts';
 import { HOUR } from '../src/limits.ts';
-import { startSession } from '../src/sessions.ts';
-
-const ORIGIN = 'http://localhost:5174';
-interface Reply<T> {
-  status: number;
-  body: T;
-}
-
-type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-
-/** A server, and people who are already logged in. */
-function setUp(t: TestContext) {
-  const db = openDb(':memory:');
-  const config = readConfig({});
-  const clock = { now: Date.UTC(2027, 0, 1) };
-  const routes: string[] = [];
-  const app = buildApp({
-    config,
-    db,
-    now: () => clock.now,
-    logStream: { write: () => undefined },
-    onRoute: (method, url) => routes.push(`${method} ${url}`),
-  });
-  t.after(async () => {
-    await app.close();
-    db.close();
-  });
-
-  function person(name: string) {
-    const id = randomUUID();
-    db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, 0)').run(id, `${name}@example.org`, name, 'no hash');
-    const user = { id, email: `${name}@example.org`, name };
-    const token = tx(db, () => startSession(db, config.secret, user, clock.now + 10 * HOUR)).session.accessToken;
-    async function send<T = ApiError>(method: Method, url: string, body?: object): Promise<Reply<T>> {
-      const res = await app.inject({
-        method,
-        url: `/api/${url}`,
-        ...(body && { payload: body }),
-        headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
-      });
-      return { status: res.statusCode, body: (res.body ? res.json() : undefined) as T };
-    }
-    const make = async (url: string, title: string, newId: string = randomUUID()) => {
-      const { status } = await send('POST', url, { id: newId, title });
-      assert.equal(status, 201);
-      return newId;
-    };
-    const board = async (boardId: string) => (await send<Board>('GET', `boards/${boardId}`)).body;
-    /** The board as text: "To do: a b | Done: c". */
-    const look = async (boardId: string) =>
-      (await board(boardId)).lists.map((l) => [`${l.title}:`, ...l.cards.map((c) => c.title)].join(' ')).join(' | ');
-    return { id, send, make, board, look };
-  }
-
-  const join = (boardId: string, userId: string, role: Role) =>
-    db.prepare('INSERT INTO board_members VALUES (?, ?, ?)').run(boardId, userId, role);
-  return { app, db, clock, routes, person, join };
-}
+import { ORIGIN, setUp } from './people.ts';
+import type { Method, Person } from './people.ts';
 
 const NOWHERE = { prev: null, next: null };
 
 /** Two lists, the first with cards a, b and c. */
-async function filled(who: ReturnType<ReturnType<typeof setUp>['person']>) {
+async function filled(who: Person) {
   const board = await who.make('boards', 'Home');
   const [todo, done] = [
     await who.make(`boards/${board}/lists`, 'Todo'),
@@ -209,71 +150,99 @@ test('hundreds of moves into the same gap keep the order right', async (t) => {
   }
 });
 
+type On = Awaited<ReturnType<typeof filled>> & { guest: string; invite: string };
+
 /** Every route under /api that is about boards, who may use it, and a request that would work. */
-const MATRIX: { route: string; least: Role; url: (on: Awaited<ReturnType<typeof filled>>) => string; body?: object }[] =
-  [
-    { route: 'GET /api/boards/:id', least: 'viewer', url: (on) => `boards/${on.board}` },
-    { route: 'PATCH /api/boards/:id', least: 'owner', url: (on) => `boards/${on.board}`, body: { title: 'x' } },
-    {
-      route: 'POST /api/boards/:id/lists',
-      least: 'editor',
-      url: (on) => `boards/${on.board}/lists`,
-      body: { title: 'x' },
-    },
-    { route: 'PATCH /api/lists/:id', least: 'editor', url: (on) => `lists/${on.todo}`, body: { title: 'x' } },
-    { route: 'POST /api/lists/:id/move', least: 'editor', url: (on) => `lists/${on.todo}/move`, body: NOWHERE },
-    {
-      route: 'POST /api/lists/:id/cards',
-      least: 'editor',
-      url: (on) => `lists/${on.todo}/cards`,
-      body: { title: 'x' },
-    },
-    { route: 'PATCH /api/cards/:id', least: 'editor', url: (on) => `cards/${on.a}`, body: { status: 'done' } },
-    { route: 'POST /api/cards/:id/move', least: 'editor', url: (on) => `cards/${on.a}/move`, body: NOWHERE },
-    { route: 'GET /api/cards/:id', least: 'viewer', url: (on) => `cards/${on.a}` },
-    {
-      route: 'PUT /api/cards/:id/description',
-      least: 'editor',
-      url: (on) => `cards/${on.a}/description`,
-      body: { description: 'x', revision: 0 },
-    },
-    {
-      route: 'POST /api/boards/:id/labels',
-      least: 'editor',
-      url: (on) => `boards/${on.board}/labels`,
-      body: { name: 'x', colour: 'blue' },
-    },
-    {
-      route: 'PATCH /api/labels/:id',
-      least: 'editor',
-      url: (on) => `labels/${on.label}`,
-      body: { name: 'x', colour: 'blue' },
-    },
-    { route: 'PUT /api/cards/:id/labels/:labelId', least: 'editor', url: (on) => `cards/${on.a}/labels/${on.label}` },
-    {
-      route: 'DELETE /api/cards/:id/labels/:labelId',
-      least: 'editor',
-      url: (on) => `cards/${on.a}/labels/${on.label}`,
-    },
-    { route: 'POST /api/cards/:id/items', least: 'editor', url: (on) => `cards/${on.a}/items`, body: { title: 'x' } },
-    { route: 'PATCH /api/items/:id', least: 'editor', url: (on) => `items/${on.item}`, body: { done: true } },
-    { route: 'POST /api/items/:id/move', least: 'editor', url: (on) => `items/${on.item}/move`, body: NOWHERE },
-    { route: 'DELETE /api/items/:id', least: 'editor', url: (on) => `items/${on.item}` },
-    { route: 'DELETE /api/labels/:id', least: 'editor', url: (on) => `labels/${on.label}` },
-    { route: 'DELETE /api/cards/:id', least: 'editor', url: (on) => `cards/${on.a}` },
-    { route: 'DELETE /api/lists/:id', least: 'editor', url: (on) => `lists/${on.todo}` },
-    { route: 'DELETE /api/boards/:id', least: 'owner', url: (on) => `boards/${on.board}` },
-  ];
+const MATRIX: { route: string; least: Role; url: (on: On) => string; body?: object }[] = [
+  { route: 'GET /api/boards/:id', least: 'viewer', url: (on) => `boards/${on.board}` },
+  { route: 'PATCH /api/boards/:id', least: 'owner', url: (on) => `boards/${on.board}`, body: { title: 'x' } },
+  {
+    route: 'POST /api/boards/:id/lists',
+    least: 'editor',
+    url: (on) => `boards/${on.board}/lists`,
+    body: { title: 'x' },
+  },
+  { route: 'PATCH /api/lists/:id', least: 'editor', url: (on) => `lists/${on.todo}`, body: { title: 'x' } },
+  { route: 'POST /api/lists/:id/move', least: 'editor', url: (on) => `lists/${on.todo}/move`, body: NOWHERE },
+  {
+    route: 'POST /api/lists/:id/cards',
+    least: 'editor',
+    url: (on) => `lists/${on.todo}/cards`,
+    body: { title: 'x' },
+  },
+  { route: 'PATCH /api/cards/:id', least: 'editor', url: (on) => `cards/${on.a}`, body: { status: 'done' } },
+  { route: 'POST /api/cards/:id/move', least: 'editor', url: (on) => `cards/${on.a}/move`, body: NOWHERE },
+  { route: 'GET /api/cards/:id', least: 'viewer', url: (on) => `cards/${on.a}` },
+  {
+    route: 'PUT /api/cards/:id/description',
+    least: 'editor',
+    url: (on) => `cards/${on.a}/description`,
+    body: { description: 'x', revision: 0 },
+  },
+  {
+    route: 'POST /api/boards/:id/labels',
+    least: 'editor',
+    url: (on) => `boards/${on.board}/labels`,
+    body: { name: 'x', colour: 'blue' },
+  },
+  {
+    route: 'PATCH /api/labels/:id',
+    least: 'editor',
+    url: (on) => `labels/${on.label}`,
+    body: { name: 'x', colour: 'blue' },
+  },
+  { route: 'PUT /api/cards/:id/labels/:labelId', least: 'editor', url: (on) => `cards/${on.a}/labels/${on.label}` },
+  {
+    route: 'DELETE /api/cards/:id/labels/:labelId',
+    least: 'editor',
+    url: (on) => `cards/${on.a}/labels/${on.label}`,
+  },
+  { route: 'POST /api/cards/:id/items', least: 'editor', url: (on) => `cards/${on.a}/items`, body: { title: 'x' } },
+  { route: 'PATCH /api/items/:id', least: 'editor', url: (on) => `items/${on.item}`, body: { done: true } },
+  { route: 'POST /api/items/:id/move', least: 'editor', url: (on) => `items/${on.item}/move`, body: NOWHERE },
+  { route: 'DELETE /api/items/:id', least: 'editor', url: (on) => `items/${on.item}` },
+  { route: 'GET /api/boards/:id/members', least: 'viewer', url: (on) => `boards/${on.board}/members` },
+  {
+    route: 'PATCH /api/boards/:id/members/:userId',
+    least: 'owner',
+    url: (on) => `boards/${on.board}/members/${on.guest}`,
+    body: { role: 'editor' },
+  },
+  {
+    route: 'DELETE /api/boards/:id/members/:userId',
+    least: 'owner',
+    url: (on) => `boards/${on.board}/members/${on.guest}`,
+  },
+  {
+    route: 'POST /api/boards/:id/invites',
+    least: 'owner',
+    url: (on) => `boards/${on.board}/invites`,
+    body: { email: 'new@example.org', role: 'viewer' },
+  },
+  { route: 'DELETE /api/invites/:id', least: 'owner', url: (on) => `invites/${on.invite}` },
+  { route: 'DELETE /api/labels/:id', least: 'editor', url: (on) => `labels/${on.label}` },
+  { route: 'DELETE /api/cards/:id', least: 'editor', url: (on) => `cards/${on.a}` },
+  { route: 'DELETE /api/lists/:id', least: 'editor', url: (on) => `lists/${on.todo}` },
+  { route: 'DELETE /api/boards/:id', least: 'owner', url: (on) => `boards/${on.board}` },
+];
 
 test('every board route lets in only the roles it should; to a stranger the board is not there', async (t) => {
   const { app, db, routes, person, join } = setUp(t);
   await app.ready();
   const people = { stranger: person('eve'), viewer: person('vic'), editor: person('ed'), owner: person('ada') };
+  const guest = person('guest');
+  const all = async (board: string) => [
+    await people.owner.board(board),
+    (await people.owner.send('GET', `boards/${board}/members`)).body,
+  ];
   const rank = ['stranger', 'viewer', 'editor', 'owner'] as const;
   for (const { route, least, url, body } of MATRIX) {
     const [method] = route.split(' ') as [Method];
     for (const role of rank) {
-      const on = await filled(people.owner);
+      const on = { ...(await filled(people.owner)), guest: guest.id, invite: randomUUID() };
+      join(on.board, guest.id, 'viewer');
+      const waiting = { id: on.invite, email: 'waiting@example.org', role: 'viewer' };
+      await people.owner.send('POST', `boards/${on.board}/invites`, waiting);
       join(on.board, people.viewer.id, 'viewer');
       join(on.board, people.editor.id, 'editor');
       const whole = body && { id: randomUUID(), listId: on.done, ...body };
@@ -284,15 +253,14 @@ test('every board route lets in only the roles it should; to a stranger the boar
         headers: { origin: ORIGIN },
       });
       assert.equal(nobody.statusCode, 401, `${route} without logging in`);
-      const before = await people.owner.board(on.board);
+      const before = await all(on.board);
       const { status, body: answer } = await people[role].send(method, url(on), whole);
       if (role === 'stranger') assert.deepEqual([status, answer.error], [404, 'not_found'], `${route} as ${role}`);
       else if (rank.indexOf(role) < rank.indexOf(least))
         assert.deepEqual([status, answer.error], [403, 'forbidden'], `${route} as ${role}`);
       else assert.ok(status < 300, `${route} as ${role}: ${status}`);
-      if (status >= 400)
-        assert.deepEqual(await people.owner.board(on.board), before, `${route} as ${role} changed something`);
-      db.prepare('DELETE FROM boards').run();
+      if (status >= 400) assert.deepEqual(await all(on.board), before, `${route} as ${role} changed something`);
+      db.exec('DELETE FROM boards; DELETE FROM rate_limits');
     }
   }
   const open = [
@@ -302,6 +270,10 @@ test('every board route lets in only the roles it should; to a stranger the boar
     'POST /api/boards',
     'POST /api/account/password',
     'POST /api/account/delete',
+    // Only what is for the person asking; tested in members.test.ts.
+    'GET /api/invites',
+    'POST /api/invites/:id/accept',
+    'POST /api/invites/:id/decline',
   ];
   const covered = [...MATRIX.map((m) => m.route), ...open];
   const missing = routes.filter((r) => / \/api\//.test(r) && !/^HEAD| \/api\/auth\//.test(r) && !covered.includes(r));

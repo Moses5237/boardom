@@ -1,0 +1,116 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { button, card, checkAccessible, expectCards, field, heading, makeBoard, quickAdd, signUp } from './pages.ts';
+import { startServer } from './server.ts';
+
+let server: Awaited<ReturnType<typeof startServer>>;
+let bob: Page;
+
+/** Ada has a board; Bob has an account, in a browser of his own. */
+test.beforeEach(async ({ page, browser }) => {
+  server = await startServer();
+  await signUp(page, server);
+  await makeBoard(page);
+  bob = await (await browser.newContext()).newPage();
+  await signUp(bob, server, undefined, 'Bob');
+});
+test.afterEach(async () => {
+  await bob.context().close();
+  await server.stop();
+});
+
+async function invite(page: Page, role: 'Can edit' | 'Can view'): Promise<void> {
+  await button(page, 'Members').click();
+  await field(page, 'Email').fill('bob@example.org');
+  await field(page, 'Role').selectOption(role);
+  await button(page, 'Invite').click();
+  await expect(page.getByText('Invited bob@example.org.')).toBeVisible();
+}
+
+async function join(): Promise<void> {
+  await bob.reload();
+  await button(bob, 'Join Home').click();
+  await expect(heading(bob, 'Home')).toBeVisible();
+}
+
+test('someone invited joins and edits; made a viewer, they only look; removed, they are out', async ({ page }) => {
+  await invite(page, 'Can edit');
+  await checkAccessible(page);
+  await bob.reload();
+  await expect(bob.getByText('From Ada')).toBeVisible();
+  await checkAccessible(bob);
+  await join();
+  await quickAdd(bob, 'Add card to Shop', 'cheese');
+  await expectCards(bob, 'Shop', ['cheese']);
+  await button(bob, 'Members').click();
+  await expect(bob.getByText('Bob (you)')).toBeVisible();
+  await expect(bob.getByText('ada@example.org')).toHaveCount(0);
+  await expect(button(bob, 'Invite')).toHaveCount(0);
+
+  await page.reload();
+  await expectCards(page, 'Shop', ['cheese']);
+  await button(page, 'Members').click();
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  await field(page, 'Role of Bob').selectOption('Can view');
+  expect((await saved).ok()).toBe(true);
+  await bob.reload();
+  await expect(bob.getByText('View only')).toBeVisible();
+  await expect(field(bob, 'Add card to Shop')).toHaveCount(0);
+
+  await button(page, 'Remove Bob').click();
+  await expect(page.getByText('Remove Bob from this board?')).toBeVisible();
+  await button(page, 'Remove').click();
+  await expect(page.getByText('bob@example.org')).toHaveCount(0);
+  await bob.reload();
+  await expect(bob.getByText('Board not found.')).toBeVisible();
+});
+
+test('an invite can be declined, or taken back before it is answered', async ({ page }) => {
+  await invite(page, 'Can view');
+  await bob.reload();
+  await button(bob, 'Decline Home').click();
+  await expect(button(bob, 'Join Home')).toHaveCount(0);
+  await expect(heading(bob, 'Boards')).toBeFocused();
+
+  await button(page, 'Close').click();
+  await invite(page, 'Can view');
+  await bob.reload();
+  await expect(button(bob, 'Join Home')).toBeVisible();
+  await button(page, 'Remove bob@example.org').click();
+  await expect(button(page, 'Remove bob@example.org')).toHaveCount(0);
+  await button(bob, 'Join Home').click();
+  await expect(bob.getByRole('alert').filter({ hasText: 'Not found.' })).toBeVisible();
+  await expect(button(bob, 'Join Home')).toHaveCount(0);
+});
+
+test('people can leave, but a board keeps an owner', async ({ page }) => {
+  await invite(page, 'Can edit');
+  await join();
+  await button(page, 'Leave board').click();
+  await button(page, 'Leave').click();
+  await expect(page.getByText('A board needs an owner.')).toBeVisible();
+  await button(bob, 'Members').click();
+  await button(bob, 'Leave board').click();
+  await button(bob, 'Leave').click();
+  await expect(heading(bob, 'Boards')).toBeVisible();
+  await expect(bob.getByText('No boards yet.')).toBeVisible();
+});
+
+test('a description someone was typing is still there when they may only view', async ({ page }) => {
+  await invite(page, 'Can edit');
+  await join();
+  await button(bob, 'milk').click();
+  await field(bob, 'Description').fill('two bottles');
+  await page.reload();
+  await button(page, 'Members').click();
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  await field(page, 'Role of Bob').selectOption('Can view');
+  expect((await saved).ok()).toBe(true);
+  bob.on('dialog', (d) => void d.accept());
+  await bob.reload();
+  await expect(card(bob, 'milk')).toBeVisible();
+  await button(bob, 'milk').click();
+  await expect(bob.getByText('two bottles')).toBeVisible();
+  await button(bob, 'Discard my text').click();
+  await expect(bob.getByText('two bottles')).toHaveCount(0);
+});

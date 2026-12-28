@@ -4,7 +4,7 @@ import type { Board, Card, List } from './board-changes.ts';
 import type { BoardStore } from './board-store.ts';
 import { Chip, Due } from './card-facts.tsx';
 import { Checklist } from './checklist.tsx';
-import { DescriptionForm } from './description.tsx';
+import { DescriptionForm, LeftDraft } from './description.tsx';
 import { DeleteButton, Dialog } from './dialog.tsx';
 import { places, Select, TitleForm } from './dialog-parts.tsx';
 import { Field, Form } from './form.tsx';
@@ -87,6 +87,7 @@ export function CardDialog(props: CardDialogProps) {
                 ))}
             </p>
             {reading}
+            <LeftDraft store={store} cardId={card.id} />
             {details?.description && (
               <>
                 <h3>{strings.description}</h3>

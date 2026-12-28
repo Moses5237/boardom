@@ -16,4 +16,6 @@ export const LIMITS = {
   labels: 30,
   labelName: 50,
   items: 100,
+  /** On a board, with the invites that wait for an answer. */
+  members: 50,
 } as const;

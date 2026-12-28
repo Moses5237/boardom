@@ -13,6 +13,28 @@ interface DescriptionProps {
   details: CardDetails;
 }
 
+/** What someone typed before they could only view the board: they can still copy it. */
+export function LeftDraft({ store, cardId }: { store: BoardStore; cardId: string }) {
+  const [draft, setDraft] = useState(() => readDraft(store.userId, store.id, cardId));
+  if (!draft) return null;
+  return (
+    <section aria-label={strings.draftKept}>
+      <h3>{strings.draftKept}</h3>
+      <p className="text">{draft.text}</p>
+      <button
+        type="button"
+        className="outline"
+        onClick={() => {
+          keepDraft(store.userId, store.id, cardId, null);
+          setDraft(null);
+        }}
+      >
+        {strings.useSaved}
+      </button>
+    </section>
+  );
+}
+
 /** What is typed stays until the server has it: also when saving fails, the dialog closes or the page reloads.
  *  When someone saved a newer text meanwhile, both are shown. */
 export function DescriptionForm({ store, cardId, details }: DescriptionProps) {

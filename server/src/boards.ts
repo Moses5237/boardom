@@ -16,6 +16,7 @@ const BOARD_OF = {
   list: 'SELECT board_id AS board FROM lists WHERE id = ?',
   card: 'SELECT l.board_id AS board FROM cards c JOIN lists l ON l.id = c.list_id WHERE c.id = ?',
   label: 'SELECT board_id AS board FROM labels WHERE id = ?',
+  invite: 'SELECT board_id AS board FROM invites WHERE id = ?',
   item: `SELECT l.board_id AS board FROM checklist_items i JOIN cards c ON c.id = i.card_id
          JOIN lists l ON l.id = c.list_id WHERE i.id = ?`,
 };

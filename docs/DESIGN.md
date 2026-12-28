@@ -43,8 +43,7 @@ Nothing is shown before it works: no search box, tabs or faces until there is a 
 
 ## Where the next features go
 
-- **Members (Milestone 6):** round pictures beside the board's title, then Invite as the main button.
-- **Assigned people and comments (7):** the picture and a comment count in a card's facts.
+- **Assigned people and comments (7):** round pictures of the members beside the board's title; the picture and a comment count in a card's facts.
 - **Bell (8), calendar (12):** the bell at the foot of the side panel; Board and Calendar as tabs under the title.
 - **Not in the plan, seen in the owner's pictures:** a card's history with “restore this version”, an activity page,
   search and filters, a board overview. The owner decides whether they join it.

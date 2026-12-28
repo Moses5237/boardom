@@ -18,6 +18,7 @@ import { Busy, hashPassword } from './passwords.ts';
 import { authRoutes } from './routes/auth.ts';
 import { boardRoutes } from './routes/boards.ts';
 import { cardRoutes } from './routes/cards.ts';
+import { memberRoutes } from './routes/members.ts';
 
 const BODY_LIMIT = 64 * 1024;
 /** Below this SQLite's next checkpoint or backup may fail, so health says so while writes still work. */
@@ -235,6 +236,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   authRoutes(app, ctx);
   boardRoutes(app, ctx);
   cardRoutes(app, ctx);
+  memberRoutes(app, ctx);
 
   const hasWeb = hasWebBuild(config);
   if (!hasWeb) app.log.warn('no web build: only the API is served');

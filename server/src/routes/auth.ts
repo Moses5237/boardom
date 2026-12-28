@@ -26,6 +26,7 @@ import { Busy, checkPassword, needsRehash, passwordProblem, refuseIfBusy } from 
 import { endByRefresh, endSessions, refresh, startSession } from '../sessions.ts';
 import type { Issued } from '../sessions.ts';
 import { oneLine } from '../text.ts';
+import { readEmail } from './common.ts';
 
 /** Per network, over everything that checks a password or a code, or sends mail. */
 const PER_NETWORK: Limit = { scope: 'network', max: 60, windowMs: 15 * MINUTE };
@@ -37,9 +38,6 @@ const CHANGES_PER_DAY: Limit = { scope: 'password-change', max: 10, windowMs: DA
 
 // The shapes only bound sizes; what a person can get wrong is refused below, saying what.
 const email = { type: 'string', maxLength: LIMITS.email };
-const EMAIL = /^[!-~]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$/;
-/** Mail addresses are put between < and >, and in a header. */
-const NOT_IN_EMAIL = /[<>()[\]\\,;:"]|@.*@/;
 const password = { type: 'string', minLength: 1, maxLength: 1024 };
 const name = { type: 'string', maxLength: LIMITS.name };
 const id = { type: 'string', format: 'uuid' };
@@ -74,11 +72,6 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     for (const limit of [MAILS_PER_HOUR, MAILS_PER_DAY]) {
       refuseFor(overLimit(db, secret, limit, `${purpose}|${address}`, ctx.now()));
     }
-  }
-
-  function readEmail(raw: string): string {
-    if (!EMAIL.test(raw) || NOT_IN_EMAIL.test(raw)) throw new Refusal(400, 'bad_email', 'Enter a full email address.');
-    return raw.toLowerCase();
   }
 
   function refuseWeak(value: string, address: string): void {
@@ -303,7 +296,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         throw new Refusal(
           409,
           'sole_owner',
-          `Other people are on “${stuck.title}”, and you are its only owner. Delete that board first.`,
+          `Other people are on “${stuck.title}”, and you are its only owner. Make someone else an owner, or delete that board, first.`,
         );
       }
       db.prepare(
@@ -312,6 +305,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       ).run(user.id);
       for (const purpose of ['signup', 'reset'] as const) dropCodes(db, purpose, user.email);
       for (const kind of ['address', 'known'] as const) clearLoginWait(db, secret, { kind, id: user.email });
+      db.prepare('DELETE FROM invites WHERE email = ?').run(user.email);
       db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
     });
     clearCookies(reply);

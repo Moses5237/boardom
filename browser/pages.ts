@@ -15,10 +15,11 @@ export async function signUp(
   page: Page,
   server: Awaited<ReturnType<typeof startServer>>,
   onCodePage = () => Promise.resolve(),
+  name = 'Ada',
 ): Promise<void> {
   await page.goto(`${server.origin}/signup`);
-  await field(page, 'Name').fill('Ada');
-  await field(page, 'Email').fill('ada@example.org');
+  await field(page, 'Name').fill(name);
+  await field(page, 'Email').fill(`${name.toLowerCase()}@example.org`);
   await field(page, 'Password').fill(PASSWORD);
   const code = await server.mailedCode(() => button(page, 'Sign up').click());
   await expect(heading(page, 'Check your email')).toBeFocused();

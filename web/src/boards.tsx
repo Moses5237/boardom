@@ -4,6 +4,7 @@ import { LIMITS } from '../../shared/src/limits.ts';
 import { call } from './api.ts';
 import type { MyBoards } from './board-list.ts';
 import { Field, Form, Link, Page } from './form.tsx';
+import { Invites } from './invites.tsx';
 import { Loading } from './loading.tsx';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';
@@ -15,6 +16,7 @@ export function Boards({ boards, problem, load }: MyBoards) {
 
   return (
     <Page title={strings.boards} className="overview">
+      <Invites />
       {problem && (
         <>
           <p role="alert" className="problem">

@@ -1171,7 +1171,7 @@ select.status option {
 }
 
 dialog {
-  width: min(28rem, calc(100vw - 2rem));
+  width: min(32rem, calc(100vw - 2rem));
   max-height: min(48rem, calc(100dvh - 4rem));
   padding: 1.25rem 1.5rem 1.5rem;
   border: 0;
@@ -1264,6 +1264,69 @@ dialog h3:not(:first-child) {
 
 .edit {
   padding: 0.5rem 0 1rem;
+}
+
+.people li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0;
+}
+
+.people .avatar {
+  background: var(--tint);
+  /* The lightest of the eight colours is too light for white. */
+  background: color-mix(in srgb, var(--tint) 80%, #000000);
+}
+
+.who {
+  flex: 1 1 6.5rem;
+  overflow-wrap: anywhere;
+}
+
+.who span {
+  display: block;
+  margin: 0;
+}
+
+select.role {
+  width: auto;
+}
+
+.field select.role {
+  width: 100%;
+}
+
+.people button {
+  padding-inline: 0.75rem;
+}
+
+.leave {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--hair);
+}
+
+.people .asking {
+  flex-basis: 100%;
+}
+
+.asking p {
+  margin-bottom: 0.5rem;
+}
+
+.invites {
+  max-width: 42rem;
+  margin-bottom: 2rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--hair);
+  border-radius: 0.75rem;
+  background: var(--sunk);
+}
+
+.invites h2 {
+  margin: 0;
 }
 
 .done-item {

@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { TestContext } from 'node:test';
+import type { ApiError, Board, Role } from '../../shared/src/api.ts';
+import { buildApp } from '../src/app.ts';
+import { readConfig } from '../src/config.ts';
+import { openDb, tx } from '../src/db.ts';
+import { HOUR } from '../src/limits.ts';
+import { startSession } from '../src/sessions.ts';
+
+export const ORIGIN = 'http://localhost:5174';
+
+interface Reply<T> {
+  status: number;
+  body: T;
+}
+
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+/** A server, and people who are already logged in. */
+export function setUp(t: TestContext) {
+  const db = openDb(':memory:');
+  const config = readConfig({});
+  const clock = { now: Date.UTC(2027, 0, 1) };
+  const routes: string[] = [];
+  const app = buildApp({
+    config,
+    db,
+    now: () => clock.now,
+    logStream: { write: () => undefined },
+    onRoute: (method, url) => routes.push(`${method} ${url}`),
+  });
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+
+  function person(name: string) {
+    const id = randomUUID();
+    db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, 0)').run(id, `${name}@example.org`, name, 'no hash');
+    const user = { id, email: `${name}@example.org`, name };
+    const token = tx(db, () => startSession(db, config.secret, user, clock.now + 10 * HOUR)).session.accessToken;
+    async function send<T = ApiError>(method: Method, url: string, body?: object): Promise<Reply<T>> {
+      const res = await app.inject({
+        method,
+        url: `/api/${url}`,
+        ...(body && { payload: body }),
+        headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
+      });
+      return { status: res.statusCode, body: (res.body ? res.json() : undefined) as T };
+    }
+    const make = async (url: string, title: string, newId: string = randomUUID()) => {
+      const { status } = await send('POST', url, { id: newId, title });
+      assert.equal(status, 201);
+      return newId;
+    };
+    const board = async (boardId: string) => (await send<Board>('GET', `boards/${boardId}`)).body;
+    /** The board as text: "To do: a b | Done: c". */
+    const look = async (boardId: string) =>
+      (await board(boardId)).lists.map((l) => [`${l.title}:`, ...l.cards.map((c) => c.title)].join(' ')).join(' | ');
+    return { id, send, make, board, look };
+  }
+
+  const join = (boardId: string, userId: string, role: Role) =>
+    db.prepare('INSERT INTO board_members VALUES (?, ?, ?)').run(boardId, userId, role);
+  return { app, db, clock, routes, person, join };
+}
+
+export type Person = ReturnType<ReturnType<typeof setUp>['person']>;
