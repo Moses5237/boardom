@@ -71,7 +71,7 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
     if (isNew) {
       live.tell(reply, boardId, { card: id });
       live.tellPeople([userId]);
-    }
+    } else live.already(reply, boardId);
     return done(reply);
   });
 
@@ -176,14 +176,15 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId } = access(ctx, req, 'comment', id, 'editor');
       if (authorOf(id) !== userId) throw notYours();
       const wanted = readText(req.body.text);
-      tx(db, () => {
+      const isNew = tx(db, () => {
         const { text: old } = readComment(id);
-        if (old === wanted) return;
+        if (old === wanted) return false;
         limitCreates(userId);
         checkRoom(boardId, wanted, old);
         db.prepare('UPDATE comments SET text = ?, edited = 1 WHERE id = ?').run(wanted, id);
+        return true;
       });
-      live.tell(reply, boardId, { card: cardOf(id), comment: readComment(id) });
+      if (isNew) live.tell(reply, boardId, { card: cardOf(id), comment: readComment(id) });
       return done(reply);
     },
   );

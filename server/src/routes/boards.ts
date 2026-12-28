@@ -14,7 +14,7 @@ import type {
   Status,
 } from '../../../shared/src/api.ts';
 import { LIMITS } from '../../../shared/src/limits.ts';
-import { access, boardOf, placeIn, roleOn } from '../boards.ts';
+import { access, boardOf, placeIn, roleOn, whoSee } from '../boards.ts';
 import { tx } from '../db.ts';
 import { Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
@@ -96,13 +96,16 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { boardId } = access(ctx, req, 'board', req.params.id, 'owner');
     db.prepare('UPDATE boards SET title = ? WHERE id = ?').run(readTitle(req.body.title), boardId);
     live.tell(reply, boardId, 'head');
+    live.tellPeople(whoSee(db, boardId));
     return done(reply);
   });
 
   app.delete<ById>('/api/boards/:id', byId, (req, reply) => {
     const { boardId } = access(ctx, req, 'board', req.params.id, 'owner');
+    const people = whoSee(db, boardId);
     db.prepare('DELETE FROM boards WHERE id = ?').run(boardId);
     live.tell(reply, boardId, 'head');
+    live.tellPeople(people);
     return done(reply);
   });
 
@@ -132,7 +135,10 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
         return { id, title: wanted, cards: [] };
       });
-      if (!made) return readList(id);
+      if (!made) {
+        live.already(reply, boardId);
+        return readList(id);
+      }
       live.tell(reply, boardId, 'lists');
       reply.code(201);
       return made;
@@ -204,7 +210,7 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
       if (isNew) {
         live.tell(reply, boardId, { card: id });
         reply.code(201);
-      }
+      } else live.already(reply, boardId);
       const [found] = readCards(db, 'WHERE c.id = ?', id);
       if (!found) throw taken();
       return found.card;

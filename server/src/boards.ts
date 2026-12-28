@@ -104,3 +104,27 @@ export function placeIn(
   }
   return { position: free(), after };
 }
+
+const idsOf = (rows: unknown[]) => (rows as { id: string }[]).map(({ id }) => id);
+
+/** Those who see the board's name on some page: its members, and those invited who have an account. */
+export const whoSee = (db: Db, boardId: string): string[] =>
+  idsOf(
+    db
+      .prepare(
+        `SELECT user_id AS id FROM board_members WHERE board_id = :board
+         UNION SELECT u.id FROM invites i JOIN users u ON u.email = i.email WHERE i.board_id = :board AND i.accepted = 0`,
+      )
+      .all({ board: boardId }),
+  );
+
+/** Those with an account whom this person invited, to one board or to any. */
+export const invitedBy = (db: Db, userId: string, boardId: string | null = null): string[] =>
+  idsOf(
+    db
+      .prepare(
+        `SELECT DISTINCT u.id FROM invites i JOIN users u ON u.email = i.email
+         WHERE i.inviter_id = :by AND i.accepted = 0 AND (:board IS NULL OR i.board_id = :board)`,
+      )
+      .all({ by: userId, board: boardId }),
+  );

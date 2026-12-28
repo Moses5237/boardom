@@ -15,6 +15,7 @@ import type {
 import { LIMITS } from '../../../shared/src/limits.ts';
 import { dropCodes, liveRequest, makeCode, useCode } from '../codes.ts';
 import { clearCookies, isKnownBrowser, refreshCookie, rememberBrowser, setCookies } from '../cookies.ts';
+import { invitedBy } from '../boards.ts';
 import { tx } from '../db.ts';
 import type { Purpose } from '../codes.ts';
 import { refuseFor, Refusal, signedIn } from '../http.ts';
@@ -176,7 +177,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       setCookies(reply, result.issued.refreshToken);
       return result.issued.session;
     }
-    if (result?.reused) req.log.warn('a used refresh token came back: its session is ended');
+    if (result?.reused) {
+      req.log.warn('a used refresh token came back: its session is ended');
+      live.sweep();
+    }
     clearCookies(reply);
     throw new Refusal(401, 'signed_out', 'Log in again');
   });
@@ -285,7 +289,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { user, sessionId } = signedIn(ctx, req);
     limitNetwork(req);
     const row = await askPassword(user, sessionId, req.body.current);
-    const boards = tx(db, () => {
+    const { boards, invitees } = tx(db, () => {
+      const invitees = invitedBy(db, user.id);
       // Changed while this one was being checked.
       if (userByEmail(user.email)?.password_hash !== row.password_hash) throw wrongPassword();
       const others = 'SELECT 1 FROM board_members o WHERE o.board_id = m.board_id AND o.user_id <> m.user_id';
@@ -312,10 +317,11 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       db.prepare('DELETE FROM invites WHERE email = ?').run(user.email);
       const theirs = db.prepare('SELECT board_id AS id FROM board_members WHERE user_id = ?').all(user.id);
       db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
-      return theirs as { id: string }[];
+      return { boards: theirs as { id: string }[], invitees };
     });
     live.sweep();
     for (const board of boards) live.tell(reply, board.id, 'head');
+    live.tellPeople(invitees);
     clearCookies(reply);
     ctx.mail(user.email, accountDeleted);
     return reply.code(204).send();

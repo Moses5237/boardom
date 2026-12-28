@@ -120,7 +120,7 @@ export class BoardStore implements BoardListener {
   readonly news = (news: BoardNews, seq: number) => {
     if (this.reading) this.told.push({ news, seq });
     if (this.saved && seq > this.saved.seq) {
-      this.saved = { ...applyNews(this.saved, news), seq };
+      this.saved = { ...applyNews(this.saved, news, this.opened), seq };
       this.show();
     }
     if (news.kind === 'card' && news.details && news.card.id === this.opened) void this.readDetails();
@@ -241,7 +241,7 @@ export class BoardStore implements BoardListener {
       const newest = mineDetails === this.detailReads ? details : kept;
       this.saved = opened && newest ? changeCard(fresh, opened, { details: newest }) : fresh;
       for (const { news, seq } of this.told) {
-        if (seq > this.saved.seq) this.saved = { ...applyNews(this.saved, news), seq };
+        if (seq > this.saved.seq) this.saved = { ...applyNews(this.saved, news, opened), seq };
       }
       // It may have been gone before: they were invited (again) since.
       this.show(this.waiting.length ? { gone: false } : { gone: false, problem: '' });
@@ -304,14 +304,25 @@ export class BoardStore implements BoardListener {
       this.waiting.shift();
       this.sent++;
       if (problem) refused = true;
-      // Unless it was told already, maybe with something newer after it.
-      else if (this.saved && !(this.answered && this.answered <= this.saved.seq)) this.saved = next.apply(this.saved);
+      else if (this.saved) this.saved = this.withSaved(this.saved, next);
       this.show(
         problem ? { refused: [...this.state.refused, strings.notSaved(next.label, problem.message)] } : undefined,
       );
       next.settle(!problem);
     }
     if (refused) await this.load();
+  }
+
+  /** The board with a change that is saved now. */
+  private withSaved(board: Board, { apply }: Change): Board {
+    const after = apply(board);
+    if (!this.answered || this.answered > board.seq) return after;
+    // It was told already, maybe with something newer after it. But news doesn't say what is on a card.
+    const id = this.opened;
+    const details = id && findCard(after, id)?.card.details;
+    if (!details || details === findCard(board, id)?.card.details) return board;
+    void this.readDetails();
+    return changeCard(board, id, { details });
   }
 
   /** Sends what is waiting, then fetches the board. */

@@ -10,7 +10,7 @@ import type {
   RoleChange,
 } from '../../../shared/src/api.ts';
 import { LIMITS } from '../../../shared/src/limits.ts';
-import { access, roleOn, notFound } from '../boards.ts';
+import { access, invitedBy, roleOn, notFound } from '../boards.ts';
 import { tx } from '../db.ts';
 import { refuseFor, Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
@@ -42,9 +42,12 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   const lastOwner = () => new Refusal(409, 'last_owner', 'A board needs an owner. Make someone else an owner first.');
   const owners = (boardId: string) =>
     count("SELECT count(*) AS n FROM board_members WHERE board_id = ? AND role = 'owner'", boardId);
-  /** Someone who is no longer an owner must not let people in with an invite sent before. */
-  const dropInvitesBy = (boardId: string, userId: string) =>
+  /** Someone who is no longer an owner must not let people in with an invite sent before. Returns who had one. */
+  function dropInvitesBy(boardId: string, userId: string): string[] {
+    const people = invitedBy(db, userId, boardId);
     db.prepare('DELETE FROM invites WHERE board_id = ? AND inviter_id = ? AND accepted = 0').run(boardId, userId);
+    return people;
+  }
 
   /** Their Boards page shows it, if they have an account. */
   function tellInvited(address: string): void {
@@ -77,18 +80,20 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId: by } = access(ctx, req, 'board', req.params.id, 'owner');
       const { userId } = req.params;
       const wanted = req.body.role;
-      tx(db, () => {
+      const invitees = tx(db, () => {
+        let dropped: string[] = [];
         const old = roleOn(db, boardId, userId);
         if (!old) throw notFound();
         if (old === 'owner' && wanted !== 'owner') {
           if (owners(boardId) === 1) throw lastOwner();
-          dropInvitesBy(boardId, userId);
+          dropped = dropInvitesBy(boardId, userId);
         }
         db.prepare('UPDATE board_members SET role = ? WHERE board_id = ? AND user_id = ?').run(wanted, boardId, userId);
         if (old !== wanted) notify(db, ctx.now(), { kind: 'role', to: userId, by, boardId });
+        return dropped;
       });
       live.tell(reply, boardId, 'head');
-      live.tellPeople([userId]);
+      live.tellPeople([userId, ...invitees]);
       return done(reply);
     },
   );
@@ -99,11 +104,11 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
     const by = signedIn(ctx, req).user.id;
     const isSelf = by === userId;
     const { boardId } = access(ctx, req, 'board', req.params.id, isSelf ? 'viewer' : 'owner');
-    tx(db, () => {
+    const invitees = tx(db, () => {
       const old = roleOn(db, boardId, userId);
       if (!old) throw notFound();
       if (old === 'owner' && owners(boardId) === 1) throw lastOwner();
-      dropInvitesBy(boardId, userId);
+      const dropped = dropInvitesBy(boardId, userId);
       db.prepare('DELETE FROM board_members WHERE board_id = ? AND user_id = ?').run(boardId, userId);
       // Nor may an invite they used let them back in.
       db.prepare('DELETE FROM invites WHERE board_id = ? AND email = (SELECT email FROM users WHERE id = ?)').run(
@@ -117,9 +122,10 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
       // Older news is about cards they can't open any more.
       db.prepare('DELETE FROM notices WHERE user_id = ? AND board_id = ?').run(userId, boardId);
       notify(db, ctx.now(), { kind: 'removed', to: userId, by, boardId });
+      return dropped;
     });
     live.tell(reply, boardId, 'head');
-    live.tellPeople([userId]);
+    live.tellPeople([userId, ...invitees]);
     return done(reply);
   });
 

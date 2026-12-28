@@ -18,9 +18,9 @@ interface Reply<T> {
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** A server, and people who are already logged in. */
-export function setUp(t: TestContext) {
+export function setUp(t: TestContext, webDist?: string) {
   const db = openDb(':memory:');
-  const config = readConfig({});
+  const config = { ...readConfig({}), ...(webDist && { webDist }) };
   const clock = { now: Date.UTC(2027, 0, 1) };
   const routes: string[] = [];
   const app = buildApp({
@@ -39,6 +39,7 @@ export function setUp(t: TestContext) {
     const id = randomUUID();
     db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, 0)').run(id, `${name}@example.org`, name, 'no hash');
     const user = { id, email: `${name}@example.org`, name };
+    const freshSession = () => tx(db, () => startSession(db, config.secret, user, clock.now));
     const freshToken = (now: number) => tx(db, () => startSession(db, config.secret, user, now)).session;
     const token = freshToken(clock.now + 10 * HOUR).accessToken;
     async function send<T = ApiError>(method: Method, url: string, body?: object): Promise<Reply<T>> {
@@ -59,7 +60,7 @@ export function setUp(t: TestContext) {
     /** The board as text: "To do: a b | Done: c". */
     const look = async (boardId: string) =>
       (await board(boardId)).lists.map((l) => [`${l.title}:`, ...l.cards.map((c) => c.title)].join(' ')).join(' | ');
-    return { id, token, freshToken, send, make, board, look };
+    return { id, token, freshToken, freshSession, send, make, board, look };
   }
 
   const join = (boardId: string, userId: string, role: Role) =>

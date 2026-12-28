@@ -16,15 +16,17 @@ export type Changed =
 const SIGN_IN_MS = 5000;
 /** Connections of one home or office that haven't said who they are yet. */
 const MAX_WAITING = 20;
+/** Of everyone together: they must not take the places of those who are logged in. */
+const MAX_ALL_WAITING = 500;
 /** Tabs and devices of one person. */
 const MAX_PER_PERSON = 20;
 const MAX_ALL = 2000;
 /** From one browser between two heartbeats. It sends one for each board opened and each new token. */
 const MAX_MESSAGES = 100;
 /** What may wait for a browser that reads too slowly. Cut off, it connects again and reads the board. */
-const MAX_BUFFERED = 4 * 1024 * 1024;
-/** How long closing waits for the browsers' answer. */
-const CLOSE_MS = 1000;
+const MAX_BUFFERED = 256 * 1024;
+/** How long closing one waits for the browser's answer: until then it still takes up memory. */
+export const CLOSE_MS = 1000;
 /** The largest message a browser may send. */
 export const MAX_MESSAGE = 4096;
 
@@ -120,6 +122,11 @@ export function liveOn({ db, secret, now, log }: Options) {
     }
   }
 
+  /** For a change that was saved before, when its answer was lost: the board as it is now has it. */
+  function already(reply: FastifyReply, boardId: string): void {
+    reply.header(SEQ_HEADER, seqOf(boardId));
+  }
+
   /** Tells these people that there is something new for them, whatever page they are on. */
   function tellPeople(ids: string[]): void {
     for (const client of clients) if (client.who && ids.includes(client.who.userId)) send(client, { kind: 'you' });
@@ -187,8 +194,9 @@ export function liveOn({ db, secret, now, log }: Options) {
 
   function connect(socket: WebSocket, network: string): void {
     const client: Client = { socket, network, who: null, board: null, answered: true, messages: 0 };
-    const waiting = [...clients].filter((c) => !c.who && c.network === network);
-    if (clients.size >= MAX_ALL || waiting.length >= MAX_WAITING) {
+    const waiting = [...clients].filter((c) => !c.who);
+    const near = waiting.filter((c) => c.network === network);
+    if (clients.size >= MAX_ALL || waiting.length >= MAX_ALL_WAITING || near.length >= MAX_WAITING) {
       drop(client, CLOSED.tooMany);
       return;
     }
@@ -216,12 +224,8 @@ export function liveOn({ db, secret, now, log }: Options) {
   /** For stopping the server: the browsers come back by themselves. */
   function close(sockets: Iterable<WebSocket>): void {
     clearInterval(heartbeat);
-    const all = [...sockets];
-    for (const socket of all) socket.close(1001);
-    setTimeout(() => {
-      for (const socket of all) socket.terminate();
-    }, CLOSE_MS).unref();
+    for (const socket of sockets) socket.close(1001);
   }
 
-  return { connect, tell, tellPeople, sweep, seqOf, close };
+  return { connect, tell, already, tellPeople, sweep, seqOf, close };
 }

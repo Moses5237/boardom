@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BoardNews } from '../../shared/src/live.ts';
-import { addCard, changeCard, findCard, removeCard } from '../src/board-changes.ts';
+import { addCard, addItem, changeCard, changeChecklist, findCard, removeCard } from '../src/board-changes.ts';
 import type { Board } from '../src/board-changes.ts';
 import { BoardStore } from '../src/board-store.ts';
 import { CallError } from '../src/call-error.ts';
@@ -261,13 +261,47 @@ test('what is on the open card is read again when someone changes it, and the ne
   };
   const changed: BoardNews = { kind: 'card', card: plain('a'), listId: 'todo', after: null, details: true };
   store.news(changed, 2);
+  assert.equal(shown(), 'old', 'its fields stay while the new ones are on their way');
   const slow = await next('GET cards/a');
   store.news(changed, 3);
   await (await next('GET cards/a')).answer(text('newest'));
   await slow.answer(text('older'));
   assert.equal(shown(), 'newest');
+  assert.equal(asked.length, 0);
   store.news({ ...changed, card: plain('b') }, 4);
   await settle();
   assert.equal(asked.length, 0, 'only of the open card');
   assert.equal(findCard(store.state.board ?? aBoard(), 'b')?.card.details, undefined, 'old ones are not kept');
+});
+
+test('what is added to the open card stays on it when the news of it comes before the answer', async () => {
+  const { store, next, open } = setUp();
+  await open();
+  void store.openCard('a');
+  const none = { description: '', revision: 0, checklist: [] };
+  await (await next('GET boards/board')).answer(aBoard());
+  await (await next('GET cards/a')).answer(none);
+  const one = { id: 'one', title: 'one', done: false };
+  const shown = () =>
+    findCard(store.state.board ?? aBoard(), 'a')
+      ?.card.details?.checklist.map((i) => i.title)
+      .join() ?? 'nothing';
+  void store.change({
+    label: 'one',
+    apply: (b) => changeChecklist(b, 'a', (items) => addItem(items, one)),
+    send: (request) => request('POST', 'one'),
+  });
+  const mine = await next('POST one');
+  const card = { ...aCard('a'), items: 1 };
+  delete card.details;
+  store.news({ kind: 'card', card, listId: 'todo', after: null, details: true }, 2);
+  assert.equal(shown(), 'one');
+  store.answeredWith(2);
+  await mine.answer();
+  assert.equal(shown(), 'one');
+  // Maybe from before it: not used.
+  await (await next('GET cards/a')).answer(none);
+  assert.equal(shown(), 'one');
+  await (await next('GET cards/a')).answer({ ...none, checklist: [one] });
+  assert.equal(shown(), 'one');
 });

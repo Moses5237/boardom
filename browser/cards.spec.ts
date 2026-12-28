@@ -13,6 +13,7 @@ import {
   settled,
   signUp,
   status,
+  withoutLive,
 } from './pages.ts';
 import { startServer } from './server.ts';
 
@@ -74,6 +75,7 @@ test('typed text survives a lost connection, closing the card and a reload', asy
 });
 
 test('when another window saved first, both texts are shown and neither is lost', async ({ page }) => {
+  await withoutLive(page);
   const other = await page.context().newPage();
   await other.goto(page.url());
   for (const p of [page, other]) await button(p, 'milk').click();

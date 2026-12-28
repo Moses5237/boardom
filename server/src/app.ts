@@ -13,7 +13,7 @@ import type { Db } from './db.ts';
 import { fail, Refusal } from './http.ts';
 import type { Ctx } from './http.ts';
 import { network } from './limits.ts';
-import { liveOn, MAX_MESSAGE } from './live.ts';
+import { liveOn, CLOSE_MS, MAX_MESSAGE } from './live.ts';
 import { smtpMailer } from './mail.ts';
 import type { Mailer } from './mail.ts';
 import type { Mail } from './mails.ts';
@@ -105,6 +105,8 @@ function onError(err: FastifyError | Refusal, req: FastifyRequest, reply: Fastif
 }
 
 /** Whether there is a built web app to serve. Throws when the settings name one that isn't there. */
+const isLive = ({ url }: { url?: string }) => url?.split('?')[0] === LIVE;
+
 export function hasWebBuild(config: Config): boolean {
   if (existsSync(join(config.webDist, 'index.html'))) return true;
   if (!config.webRequired) return false;
@@ -150,7 +152,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
       onError(err, req, reply.headers(headers));
     },
     // Node answers these two by itself, without our headers: taken over below.
-    http: { requireHostHeader: false },
+    // Only the live address becomes a WebSocket: the plugin below would take one on any address.
+    http: { requireHostHeader: false, shouldUpgradeCallback: isLive },
     // Not HTTP, or too slow or too long to read, so there is no reply object: written by hand.
     clientErrorHandler: (err, socket) => {
       if (!socket.writable) {
@@ -191,15 +194,14 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!req.headers.host) return fail(reply, 400, BAD_REQUEST.error, BAD_REQUEST.message);
     // Browsers send Origin with every change, and a page can't forge it.
     const changes = req.method !== 'GET' && req.method !== 'HEAD';
-    const isLive = req.routeOptions.url === LIVE;
-    if ((changes || isLive) && req.headers.origin !== config.origin) {
+    if ((changes || isLive(req)) && req.headers.origin !== config.origin) {
       return fail(reply, 403, 'bad_origin', 'This request did not come from Boardom');
     }
     return undefined;
   });
   // Node keeps the connection of a request for a WebSocket open for us, also when the answer was no.
   app.addHook('onResponse', (req, _reply, next) => {
-    if (req.headers.upgrade) req.raw.socket.destroy();
+    if (req.headers.upgrade && isLive(req)) req.raw.socket.destroy();
     next();
   });
   app.setErrorHandler(onError);
@@ -252,8 +254,10 @@ export function buildApp(options: AppOptions): FastifyInstance {
   cardRoutes(app, ctx);
   memberRoutes(app, ctx);
   commentRoutes(app, ctx);
+  // Its types don't know `closeTimeout` yet.
+  const limits = { maxPayload: MAX_MESSAGE, closeTimeout: CLOSE_MS };
   app.register(fastifyWebsocket, {
-    options: { maxPayload: MAX_MESSAGE },
+    options: limits,
     // A browser that vanished, or sent too much.
     errorHandler: (err, socket) => {
       app.log.info({ code: (err as NodeJS.ErrnoException).code }, 'live: a connection broke');

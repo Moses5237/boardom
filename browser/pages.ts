@@ -91,3 +91,9 @@ export async function join(bob: Page): Promise<void> {
   await button(bob, 'Join Home').click();
   await expect(heading(bob, 'Home')).toBeVisible();
 }
+
+/** As behind a web filter: what others change isn't told, so this page is an old one until it is read again. */
+export async function withoutLive(page: Page): Promise<void> {
+  await page.routeWebSocket(/\/api\/live$/, (line) => void line.close());
+  await page.reload();
+}

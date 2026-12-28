@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect as connectTo } from 'node:net';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Board, CommentList } from '../../shared/src/api.ts';
 import type { BoardNews, ToBrowser } from '../../shared/src/live.ts';
 import { applyNews } from '../../web/src/board-changes.ts';
 import { HOUR } from '../src/limits.ts';
+import { hashPassword } from '../src/passwords.ts';
 import { ORIGIN, setUp } from './people.ts';
 import type { Person } from './people.ts';
 
-async function listening(t: TestContext) {
-  const all = setUp(t);
+async function listening(t: TestContext, webDist?: string) {
+  const all = setUp(t, webDist);
   await all.app.listen({ port: 0, host: '127.0.0.1' });
   const { port } = all.app.server.address() as AddressInfo;
 
@@ -288,35 +292,66 @@ test('another site, a browser without a token, and one that sends too much are t
   await odd.until(() => odd.heard.filter((m) => m.kind === 'ready').length === 2);
 });
 
-test('a refused connection is closed, whatever it was refused for', async (t) => {
-  const { port } = await listening(t);
-  const ways = {
-    'another site': ['/api/live', 'Host: x', 'Origin: https://evil.example'],
-    'no site': ['/api/live', 'Host: x'],
-    'no host': ['/api/live', `Origin: ${ORIGIN}`],
-    'another route': ['/api/site', 'Host: x', `Origin: ${ORIGIN}`],
-    'no such route': ['/nothing.js', 'Host: x', `Origin: ${ORIGIN}`],
-  };
-  for (const [why, [path, ...headers]] of Object.entries(ways)) {
-    const socket = connectTo(port, '127.0.0.1');
-    socket.resume();
-    socket.write(
-      [
-        `GET ${path} HTTP/1.1`,
-        ...headers,
-        'Connection: Upgrade',
-        'Upgrade: websocket',
-        'Sec-WebSocket-Version: 13',
-        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
-        '',
-        '',
-      ].join('\r\n'),
-    );
-    await once(socket, 'close', { signal: AbortSignal.timeout(2000) }).catch(() => {
+/** A connection by hand: one that doesn't answer when it is closed. */
+function knock(port: number, url: string, ...headers: string[]) {
+  const socket = connectTo(port, '127.0.0.1');
+  let text = '';
+  socket.on('data', (data) => (text += data.toString('latin1')));
+  socket.on('error', () => undefined);
+  const lines = [
+    `GET ${url} HTTP/1.1`,
+    ...headers,
+    'Connection: Upgrade',
+    'Upgrade: websocket',
+    'Sec-WebSocket-Version: 13',
+    'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+  ];
+  socket.write([...lines, '', ''].join('\r\n'));
+  return {
+    closed: async (why: string) => {
+      if (!socket.closed) {
+        await once(socket, 'close', { signal: AbortSignal.timeout(4000) }).catch(() => {
+          socket.destroy();
+          assert.fail(`${why}: left open`);
+        });
+      }
+      return text;
+    },
+    status: async () => {
+      while (!text) await once(socket, 'data', { signal: AbortSignal.timeout(4000) });
       socket.destroy();
-      assert.fail(`${why}: left open`);
-    });
+      return Number(text.split(' ')[1]);
+    },
+  };
+}
+
+test('only the live address takes a connection, and one that is refused is closed', async (t) => {
+  // With and without the web app: its files are an address too.
+  const web = mkdtempSync(path.join(tmpdir(), 'boardom-'));
+  t.after(() => {
+    rmSync(web, { recursive: true });
+  });
+  writeFileSync(path.join(web, 'index.html'), '<!doctype html>');
+  for (const folder of [web, path.join(web, 'none')]) {
+    const { port } = await listening(t, folder);
+    const [host, ours, evil] = ['Host: x', `Origin: ${ORIGIN}`, 'Origin: https://evil.example'];
+    for (const headers of [[host, evil], [host], [ours]]) {
+      const why = headers.join();
+      assert.match(await knock(port, '/api/live', ...headers).closed(why), /^HTTP\/1.1 40[03] /, why);
+    }
+    for (const url of ['/', '/b/x', '/nothing.js', '/api/none', '/api/site', '/api/live/', '/api/%6cive']) {
+      for (const origin of [ours, evil]) {
+        assert.notEqual(await knock(port, url, host, origin).status(), 101, url);
+      }
+    }
   }
+});
+
+test('one that is turned away is gone soon, also when it does not answer', async (t) => {
+  const { port } = await listening(t);
+  const all = Array.from({ length: 21 }, () => knock(port, '/api/live', 'Host: x', `Origin: ${ORIGIN}`));
+  // One too many; the others are still within the time to log in.
+  await Promise.race(all.map((one) => one.closed('the 21st')));
 });
 
 test('one person has at most 20 connections, and one place at most 20 that have not logged in', async (t) => {
@@ -359,6 +394,77 @@ test('people hear of notifications and invites on whatever page they are', async
   await hears('a comment', () => ada.send('POST', `cards/${card}/comments`, { id: randomUUID(), text: 'x' }));
   await hears('read on another tab', () => bob.send('POST', 'notifications/read', { upTo: Number.MAX_SAFE_INTEGER }));
   await hears('removed', () => ada.send('DELETE', `boards/${board}/members/${bob.id}`));
+});
+
+test('someone hears when an invite or a board they see goes', async (t) => {
+  const { person, connect, join, db } = await listening(t);
+  const [ada, bob, cid] = [person('ada'), person('bob'), person('cid')];
+  const page = connect();
+  await page.open();
+  page.say({ token: bob.token });
+  await page.until(() => page.heard.length);
+  const board = await ada.make('boards', 'Home');
+  const count = () => page.heard.filter((m) => m.kind === 'you').length;
+  const hears = async (why: string, act: () => Promise<{ status: number }>) => {
+    const before = count();
+    assert.ok((await act()).status < 300, why);
+    await page.until(() => count() > before).catch(() => assert.fail(`not told: ${why}`));
+  };
+  const inviteBy = (who: Person, id: string = randomUUID()) =>
+    hears('invited', () =>
+      who.send('POST', `boards/${board}/invites`, { id, email: 'bob@example.org', role: 'editor' }),
+    ).then(() => id);
+  const member = `boards/${board}/members/${cid.id}`;
+
+  await inviteBy(ada);
+  await hears('renamed', () => ada.send('PATCH', `boards/${board}`, { title: 'Work' }));
+  db.exec('DELETE FROM invites');
+  join(board, cid.id, 'owner');
+  await inviteBy(cid);
+  await hears('the inviter is no owner now', () => ada.send('PATCH', member, { role: 'viewer' }));
+  await ada.send('PATCH', member, { role: 'owner' });
+  await inviteBy(cid);
+  await hears('the inviter left', () => cid.send('DELETE', member));
+  const declined = await inviteBy(ada);
+  await hears('declined on another tab', () => bob.send('POST', `invites/${declined}/decline`));
+  const accepted = await inviteBy(ada);
+  await hears('accepted on another tab', () => bob.send('POST', `invites/${accepted}/accept`));
+  await hears('deleted, while a member', () => ada.send('DELETE', `boards/${board}`));
+});
+
+test('however a session ends, its connections end', async (t) => {
+  const { person, watch, join, app, db } = await listening(t);
+  const hash = await hashPassword('correct horse battery');
+  const bob = person('bob');
+  const post = (url: string, payload: object, headers: object) =>
+    app.inject({ method: 'POST', url: `/api/${url}`, payload, headers: { origin: ORIGIN, ...headers } });
+  for (const way of ['log out', 'a used refresh token', 'password change', 'account deletion']) {
+    const ada = person(way.replaceAll(' ', '-'));
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, ada.id);
+    const shared = await bob.make('boards', 'Shared');
+    join(shared, ada.id, 'viewer');
+    const { session, refreshToken } = ada.freshSession();
+    const page = await watch({ ...ada, token: session.accessToken }, shared);
+    const bobs = await watch(bob, shared);
+    const mine = { authorization: `Bearer ${ada.token}` };
+    const cookies = {
+      cookie: `__Host-boardom_session=${refreshToken}; __Host-boardom_csrf=x`,
+      'x-csrf-token': 'x',
+    };
+    const current = 'correct horse battery';
+    if (way === 'log out') await post('auth/logout', {}, cookies);
+    else if (way === 'a used refresh token') {
+      // The second may be from a lost answer.
+      for (let i = 0; i < 3; i++) await post('auth/refresh', {}, cookies);
+    } else if (way === 'password change') {
+      await post('account/password', { current, password: 'another long password' }, mine);
+    } else {
+      await post('account/delete', { current }, mine);
+      const { news } = await bobs.until(() => bobs.news()[0]);
+      assert.ok(news.kind === 'head' && news.members.length === 1, 'the others see who is left');
+    }
+    assert.equal(await page.closed().catch(() => 'left open'), 4401, way);
+  }
 });
 
 test('the answer to a change says which news is about it', async (t) => {

@@ -143,7 +143,10 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
         return { id, name, colour };
       });
-      if (!made) return db.prepare('SELECT id, name, colour FROM labels WHERE id = ?').get(id) as unknown as Label;
+      if (!made) {
+        live.already(reply, boardId);
+        return db.prepare('SELECT id, name, colour FROM labels WHERE id = ?').get(id) as unknown as Label;
+      }
       live.tell(reply, boardId, 'head');
       reply.code(201);
       return made;
@@ -222,7 +225,7 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
       if (isNew) {
         live.tell(reply, boardId, { card: cardId, details: true });
         reply.code(201);
-      }
+      } else live.already(reply, boardId);
       return item;
     },
   );

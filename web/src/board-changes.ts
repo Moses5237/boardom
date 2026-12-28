@@ -127,7 +127,8 @@ export function placeAt(items: Item[], id: string, index: number): Place {
 }
 
 /** What someone changed, as the server tells it: how the thing is now. */
-export function applyNews(board: Board, news: BoardNews): Board {
+/** `open` is the card on screen. */
+export function applyNews(board: Board, news: BoardNews, open: string | null = null): Board {
   if (news.kind === 'cardGone') return removeCard(board, news.id);
   if (news.kind === 'lists') {
     const cardsOf = new Map(board.lists.map((l) => [l.id, l.cards]));
@@ -146,8 +147,9 @@ export function applyNews(board: Board, news: BoardNews): Board {
   }
   const { card, listId, after } = news;
   const old = findCard(board, card.id)?.card;
-  // Its details are read again when it is open; old ones must not be shown when it is opened later.
-  const whole = old?.details && !news.details ? { ...card, details: old.details } : card;
+  // Old details must not be shown when it is opened later. While it is open they stay until the new ones are
+  // read: without them its fields would go, with what is being typed there.
+  const whole = old?.details && (!news.details || card.id === open) ? { ...card, details: old.details } : card;
   return mapLists(removeCard(board, card.id), (l) => {
     if (l.id !== listId) return l;
     const at = l.cards.findIndex((c) => c.id === after) + 1;

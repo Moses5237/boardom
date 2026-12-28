@@ -12,6 +12,7 @@ import {
   makeBoard,
   settled,
   signUp,
+  withoutLive,
 } from './pages.ts';
 import { startServer } from './server.ts';
 
@@ -257,6 +258,7 @@ test('two comments can be changed at once, and what was typed for a deleted one 
 });
 
 test('after a lost answer, a change back to the first text is sent too', async ({ page }) => {
+  await withoutLive(page);
   await openCard(page, 'milk');
   await addComment(page, 'first');
   const change = async (text: string) => {

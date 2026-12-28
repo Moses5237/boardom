@@ -9,7 +9,7 @@
     "web"
   ],
   "engines": {
-    "node": ">=24"
+    "node": ">=24.9"
   },
   "scripts": {
     "dev:server": "npm -w server run dev",

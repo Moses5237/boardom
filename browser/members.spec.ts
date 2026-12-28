@@ -12,6 +12,7 @@ import {
   makeBoard,
   quickAdd,
   signUp,
+  withoutLive,
 } from './pages.ts';
 import { startServer } from './server.ts';
 
@@ -68,6 +69,7 @@ test('someone invited joins and edits; made a viewer, they only look; removed, t
 });
 
 test('an invite can be declined, or taken back before it is answered', async ({ page }) => {
+  await withoutLive(bob);
   await invite(page, 'Can view');
   await bob.reload();
   await button(bob, 'Decline Home').click();
@@ -118,6 +120,7 @@ test('a description someone was typing is still there when they may only view', 
 });
 
 test('an owner who is made an editor by another owner loses the buttons of one', async ({ page }) => {
+  await withoutLive(bob);
   await invite(page, 'Can edit');
   await join(bob);
   await page.reload();
@@ -142,6 +145,7 @@ test('an owner who is made an editor by another owner loses the buttons of one',
 });
 
 test('someone who is removed can still copy what they had not saved', async ({ page }) => {
+  await withoutLive(bob);
   await invite(page, 'Can edit');
   await join(bob);
   await button(bob, 'milk').click();
@@ -192,6 +196,7 @@ test('a board opened before joining opens after it', async ({ page }) => {
 });
 
 test('a refused invite takes away the buttons of an owner; leaving first shows what was refused', async ({ page }) => {
+  await withoutLive(bob);
   await invite(page, 'Can edit');
   await join(bob);
   await page.reload();

@@ -168,3 +168,23 @@ test('the focus goes along when someone else moves the card it is on', async ({ 
   await expectCards(bob, 'Shop', ['milk']);
   await expect(button(bob, 'milk')).toBeFocused();
 });
+
+test('typing on an open card goes on while someone else changes that card', async ({ page }) => {
+  await bobJoins(page);
+  await button(page, 'milk').click();
+  await button(bob, 'milk').click();
+  const item = bob.getByRole('textbox', { name: 'Add item' });
+  await item.click();
+  await bob.keyboard.type('Two ');
+  for (const title of ['one', 'two', 'three']) await quickAdd(page, 'Add item', title);
+  await expect(bob.getByRole('region', { name: 'Checklist' }).getByRole('checkbox')).toHaveCount(3);
+  await bob.keyboard.type('litres');
+  await expect(item).toHaveValue('Two litres');
+  await expect(item).toBeFocused();
+  // A newer description shows beside what he typed.
+  await bob.getByRole('textbox', { name: 'Description' }).fill('mine');
+  await page.getByRole('textbox', { name: 'Description' }).fill('theirs');
+  await button(page, 'Save description').click();
+  await expect(bob.getByRole('alert').filter({ hasText: 'Someone changed this' })).toContainText('theirs');
+  await expect(bob.getByRole('textbox', { name: 'Description' })).toHaveValue('mine');
+});
