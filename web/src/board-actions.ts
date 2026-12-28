@@ -72,9 +72,9 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
   });
 
   return {
-    addCard: (listId: string, title: string) => {
+    addCard: (listId: string, title: string, id: string = crypto.randomUUID()) => {
       const card: Card = {
-        id: crypto.randomUUID(),
+        id,
         title,
         status: 'waiting',
         due: null,

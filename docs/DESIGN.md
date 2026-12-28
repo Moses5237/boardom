@@ -8,22 +8,23 @@ made here first.
 
 The owner chose six pictures of such apps as the direction (2026-12-28).
 
-| Pattern                                         | In Boardom                                                                                                      |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| A side panel, always there                      | Logo, all boards, each board with its colour, the account at the foot                                           |
-| A white page, quiet lists, cards that stand out | Light grey lists; white cards with a thin edge and a soft shadow that lifts under the pointer                   |
-| The way here above the title                    | Boards / this board                                                                                             |
-| A list's head says what is in it                | A colour mark, the name, how many cards, and its ⋯ menu                                                         |
-| A card is read at a glance                      | Status first, then the title, then small outlined facts: labels with a coloured dot, date, checklist            |
-| ⋯ on every card                                 | Open, move to another list, delete. With more than five other lists, “Move to…” opens the card at its Move part |
-| The whole card opens it                         | Only the status and the menu lie above that                                                                     |
-| Adding never leaves the page                    | “+ Add card” at the foot of each list; Enter adds, and the next can be typed                                    |
-| A card opens in a wide window                   | What it says on the left, its properties on the right                                                           |
-| How far along is it                             | A bar with how many cards are done                                                                              |
-| Phones get their own layout                     | A navy bar on top; one list fills most of the screen and snaps into place; windows rise from the bottom         |
-| Undo, not “are you sure”                        | For moves and status. Only deleting asks                                                                        |
+| Pattern                                         | In Boardom                                                                                                                    |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| A side panel, always there                      | Logo, all boards, each board with its colour, the account at the foot                                                         |
+| A white page, quiet lists, cards that stand out | Light grey lists; white cards with a thin edge and a soft shadow that lifts under the pointer                                 |
+| The way here above the title                    | Boards / this board                                                                                                           |
+| A list's head says what is in it                | A colour mark, the name, how many cards, and its ⋯ menu                                                                       |
+| A card is read at a glance                      | Status first, then the title, then small outlined facts: labels with a coloured dot, date, checklist                          |
+| ⋯ on every card                                 | Open, move to another list, delete. With more than five other lists, “Move to…” opens the card at its Move part               |
+| The whole card opens it                         | Only the status and the menu lie above that                                                                                   |
+| Adding never leaves the page                    | “+ Add card” at the foot of each list; Enter adds, and the next can be typed                                                  |
+| A card opens in a wide window                   | What it says on the left, its properties on the right                                                                         |
+| How far along is it                             | A bar with how many cards are done                                                                                            |
+| Finding a card                                  | One line above the lists: a search in the titles, and status, label and person. On a phone the last three are behind “Filter” |
+| Phones get their own layout                     | A navy bar on top; one list fills most of the screen and snaps into place; windows rise from the bottom                       |
+| Undo, not “are you sure”                        | For moves and status. Only deleting asks                                                                                      |
 
-Nothing is shown before it works: no search box, tabs or faces until there is a search, a calendar or members.
+Nothing is shown before it works: no tabs until there is a calendar.
 
 ## Rules
 
@@ -46,7 +47,7 @@ Nothing is shown before it works: no search box, tabs or faces until there is a 
 - **Assigned people and comments (7):** round pictures of the members beside the board's title; the picture and a comment count in a card's facts.
 - **Bell (8), calendar (12):** the bell at the foot of the side panel; Board and Calendar as tabs under the title.
 - **Not in the plan, seen in the owner's pictures:** a card's history with “restore this version”, an activity page,
-  search and filters, a board overview. The owner decides whether they join it.
+  a board overview. The owner decides whether they join it.
 
 ## Words
 

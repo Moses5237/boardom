@@ -738,6 +738,43 @@ main.board > :not(.lists, .news, dialog) {
   white-space: nowrap;
 }
 
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.filters input {
+  flex: 0 1 16rem;
+  width: auto;
+  min-width: 0;
+}
+
+.filters select {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 14rem;
+  text-overflow: ellipsis;
+}
+
+/* On a phone only. */
+.filters .more {
+  display: none;
+}
+
+/* Narrows what is shown, so it must be seen. */
+.filters select.on {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.filters .hint {
+  margin: 0;
+}
+
 progress {
   width: 12rem;
   height: 0.375rem;
@@ -1482,6 +1519,22 @@ header .bell {
 
 /* A phone: a bar on top, one list filling most of the screen, windows from below */
 @media (width < 48rem) {
+  .filters input {
+    flex: 1 1 10rem;
+  }
+
+  .filters .more {
+    display: block;
+  }
+
+  .filters select {
+    flex: 1 1 6rem;
+  }
+
+  .filters:not(.open) select {
+    display: none;
+  }
+
   .shell {
     display: flex;
     flex-direction: column;

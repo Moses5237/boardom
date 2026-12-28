@@ -5,6 +5,8 @@ import type { Actions, News } from './board-actions.ts';
 import type { MyBoards } from './board-list.ts';
 import { BoardDialog, ListDialog } from './board-dialogs.tsx';
 import { findCard } from './board-changes.ts';
+import { dropIndex, isOn, matching, NO_FILTER, stillThere } from './filter.ts';
+import { FilterBar } from './filter-bar.tsx';
 import { forgetBoard, useBoard } from './board-state.ts';
 import type { Card, List } from './board-changes.ts';
 import { CardDialog } from './card-dialog.tsx';
@@ -96,6 +98,16 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
   const [settings, setSettings] = useState(false);
   const [labels, setLabels] = useState(false);
   const [members, setMembers] = useState(false);
+  const [wanted, setWanted] = useState(NO_FILTER);
+  /** Cards made here since the filter was set: they show until it is changed. */
+  const [made, setMade] = useState<ReadonlySet<string>>(new Set());
+  const filter = board ? stillThere(wanted, board) : wanted;
+  const matches = matching(filter);
+  const isShown = (card: Card) => matches(card) || made.has(card.id);
+  const latest = useRef(isShown);
+  useEffect(() => {
+    latest.current = isShown;
+  });
   const focus = useFocusAfterDrawing();
   const actions = useActions(store, id, setNews, focus);
   useKeepFocus(besideLost);
@@ -166,9 +178,8 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
     useCallback(
       ({ cardId, listId, before }: Drop) => {
         const list = store.state.board?.lists.find((l) => l.id === listId);
-        const others = list?.cards.filter((c) => c.id !== cardId) ?? [];
-        const index = others.findIndex((c) => c.id === before);
-        moveCard(cardId, listId, index < 0 ? others.length : index);
+        const index = list && dropIndex(list, latest.current, cardId, before);
+        if (typeof index === 'number') moveCard(cardId, listId, index);
       },
       [store, moveCard],
     ),
@@ -309,12 +320,28 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
         </p>
       )}
       {!problem && <LiveNote />}
+      {(total > 0 || isOn(filter)) && (
+        <FilterBar
+          {...{ board, filter, total }}
+          shown={cards.filter(isShown).length}
+          onChange={(next) => {
+            setWanted(next);
+            setMade(new Set());
+          }}
+        />
+      )}
       {board.lists.length === 0 && <p className="empty">{strings.noLists}</p>}
       <div className="lists">
         {board.lists.map((list, index) => (
           <ListColumn
             key={list.id}
             {...{ list, index, canEdit, actions }}
+            shown={list.cards.filter(isShown)}
+            onAdd={(title) => {
+              const cardId = crypto.randomUUID();
+              if (isOn(filter)) setMade((now) => new Set([...now, cardId]));
+              return actions.addCard(list.id, title, cardId);
+            }}
             count={board.lists.length}
             others={board.lists.filter((l) => l !== list)}
             labels={board.labels}
@@ -435,6 +462,9 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
 
 interface ColumnProps {
   list: List;
+  /** Its cards that the filter lets through. */
+  shown: Card[];
+  onAdd: (title: string) => Promise<boolean>;
   labels: Label[];
   members: Named[];
   index: number;
@@ -450,7 +480,8 @@ interface ColumnProps {
 }
 
 function ListColumn(props: ColumnProps) {
-  const { list, labels, members, index, count, others, canEdit, actions, onOpen, onDelete, onLost } = props;
+  const { list, shown, onAdd, labels, members, index, count, others, canEdit, actions, onOpen, onDelete, onLost } =
+    props;
   const [settings, setSettings] = useState(false);
   const section = useRef<HTMLElement>(null);
   const over = useDroppableList(section, list.id, canEdit);
@@ -463,7 +494,16 @@ function ListColumn(props: ColumnProps) {
       <div className="list-head">
         <i className={`marker ${tintOf(list.id)}`} />
         <h2>{list.title}</h2>
-        <span className="count" aria-label={strings.cardCount(list.cards.length)} role="img">
+        <span
+          className="count"
+          aria-label={
+            shown.length < list.cards.length
+              ? strings.cardsShown(shown.length, list.cards.length)
+              : strings.cardCount(list.cards.length)
+          }
+          role="img"
+        >
+          {shown.length < list.cards.length && `${shown.length}/`}
           {list.cards.length}
         </span>
         {canEdit && (
@@ -480,9 +520,9 @@ function ListColumn(props: ColumnProps) {
           </button>
         )}
       </div>
-      {list.cards.length > 0 && (
+      {shown.length > 0 && (
         <ul>
-          {list.cards.map((card) => (
+          {shown.map((card) => (
             <CardFace
               key={card.id}
               {...{ card, labels, members, others, canEdit, actions, onOpen, onDelete }}
@@ -496,7 +536,7 @@ function ListColumn(props: ColumnProps) {
           label={strings.newCardTitle(list.title)}
           button={strings.addCard}
           focusKey={`add:${list.id}`}
-          onAdd={(title) => actions.addCard(list.id, title)}
+          onAdd={onAdd}
           onLost={onLost}
         />
       )}
