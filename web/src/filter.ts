@@ -11,8 +11,8 @@ export interface Filter {
 
 export const NO_FILTER: Filter = { text: '', status: '', label: '', person: '' };
 
-/** Accents, and the points of Hebrew. Not every mark: in Hindi they are vowels. */
-const MARKS = /[\u0300-\u036f\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]/g;
+/** Accents, and the points of Hebrew and Arabic. Not every mark: in Hindi they are vowels. */
+const MARKS = /[\u0300-\u036f\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u064b-\u065f\u0670]/g;
 
 /** Small letters without those, so that either way of writing is found. */
 const plain = (text: string) => text.normalize('NFKD').replace(MARKS, '').toLowerCase();

@@ -18,6 +18,7 @@ test('a search finds cards with every word in the title, in any order, whatever 
   assert.deepEqual(found({ text: 'שלום' }), ['שָׁלוֹם']);
   assert.deepEqual(found({ text: 'buy tea' }), []);
   assert.equal(found({ text: '  ' }).length, 3);
+  assert.equal([aCard('أَحمد')].filter(matching({ ...NO_FILTER, text: 'احمد' })).length, 1, 'Arabic');
   assert.equal([aCard('कि')].filter(matching({ ...NO_FILTER, text: 'का' })).length, 0, 'other vowels in Hindi');
 });
 
