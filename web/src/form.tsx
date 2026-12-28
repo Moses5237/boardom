@@ -141,7 +141,17 @@ export function Form({ submit, danger = false, onSubmit, children }: FormProps) 
   );
 }
 
-export function Link({ to, children }: { to: string; children: ReactNode }) {
+interface LinkProps {
+  to: string;
+  className?: string;
+  /** What it is called, when it doesn't show it. */
+  label?: string;
+  /** `page` when it leads to where the person is. */
+  current?: 'page' | undefined;
+  children: ReactNode;
+}
+
+export function Link({ to, className, label, current, children }: LinkProps) {
   function follow(e: MouseEvent): void {
     // Opening in a new tab stays the browser's job.
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -149,24 +159,39 @@ export function Link({ to, children }: { to: string; children: ReactNode }) {
     go(to);
   }
   return (
-    <a href={to} onClick={follow}>
+    <a href={to} className={className} aria-label={label} aria-current={current} onClick={follow}>
       {children}
     </a>
   );
 }
 
+interface PageProps {
+  title: string;
+  /** How it is laid out: a narrow page of text and forms unless said otherwise. */
+  className?: string;
+  /** Above the title: the way here. */
+  above?: ReactNode;
+  /** Beside the title. */
+  tools?: ReactNode;
+  children?: ReactNode;
+}
+
 /** A page's heading. It names the tab, and takes the focus so a screen reader says where it is. */
-export function Page({ title, wide = false, children }: { title: string; wide?: boolean; children?: ReactNode }) {
+export function Page({ title, className = 'panel', above, tools, children }: PageProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = title === strings.appName ? title : `${title} · ${strings.appName}`;
     heading.current?.focus();
   }, [title]);
   return (
-    <main className={wide ? 'wide' : 'panel'}>
-      <h1 ref={heading} tabIndex={-1}>
-        {title}
-      </h1>
+    <main className={className}>
+      {above}
+      <div className="page-head">
+        <h1 ref={heading} tabIndex={-1}>
+          {title}
+        </h1>
+        {tools}
+      </div>
       {children}
     </main>
   );

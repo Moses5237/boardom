@@ -10,8 +10,12 @@ import { CardDialog } from './card-dialog.tsx';
 import { CardFacts } from './card-facts.tsx';
 import { useCardDrops, useDraggableCard, useDroppableList } from './drag.ts';
 import type { Drop } from './drag.ts';
+import { ConfirmDialog } from './dialog.tsx';
 import { Link, Page } from './form.tsx';
+import { Icon, tintOf } from './icons.tsx';
 import { LabelsDialog } from './labels.tsx';
+import { Loading } from './loading.tsx';
+import { Menu } from './menu.tsx';
 import { NewsBar } from './news.tsx';
 import { QuickAdd } from './quick-add.tsx';
 import { StatusSelect } from './status.tsx';
@@ -68,7 +72,7 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
     );
   }
   if (!board) {
-    if (!problem) return <p role="status">{strings.loading}</p>;
+    if (!problem) return <Loading />;
     return (
       <Page title={strings.boards}>
         <p role="alert">{problem}</p>
@@ -82,33 +86,49 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
   const canEdit = board.role !== 'viewer';
   const open = openCard === null ? null : findCard(board, openCard);
   const undoable = !news?.undo || findCard(board, news.undo.cardId) !== null;
+  const cards = board.lists.flatMap((l) => l.cards);
+  const [done, total] = [cards.filter((c) => c.status === 'done').length, cards.length];
+  const above = (
+    <p className="crumbs">
+      <Link to="/">{strings.boards}</Link> <span aria-hidden="true">/</span> <i className={`swatch ${tintOf(id)}`} />{' '}
+      <span>{board.title}</span>
+    </p>
+  );
+  const tools = (
+    <div className="row tools">
+      {!canEdit && <p className="tag">{strings.viewOnly}</p>}
+      {canEdit && (
+        <button
+          type="button"
+          className="outline"
+          onClick={() => {
+            setLabels(true);
+          }}
+        >
+          <Icon name="tag" /> {strings.labels}
+        </button>
+      )}
+      {board.role === 'owner' && (
+        <button
+          type="button"
+          className="outline"
+          onClick={() => {
+            setSettings(true);
+          }}
+        >
+          <Icon name="sliders" /> {strings.boardMenu}
+        </button>
+      )}
+    </div>
+  );
   return (
-    <Page title={board.title} wide>
-      <div className="row tools">
-        {!canEdit && <p>{strings.viewOnly}</p>}
-        {canEdit && (
-          <button
-            type="button"
-            className="quiet"
-            onClick={() => {
-              setLabels(true);
-            }}
-          >
-            {strings.labels}
-          </button>
-        )}
-        {board.role === 'owner' && (
-          <button
-            type="button"
-            className="quiet"
-            onClick={() => {
-              setSettings(true);
-            }}
-          >
-            {strings.boardMenu}
-          </button>
-        )}
-      </div>
+    <Page title={board.title} className="board" above={above} tools={tools}>
+      {total > 0 && (
+        <div className="progress">
+          <progress aria-label={strings.progress} max={total} value={done} />
+          <p className="hint">{strings.cardsDone(done, total)}</p>
+        </div>
+      )}
       {problem && (
         <div role="alert" className="banner">
           <p>
@@ -138,17 +158,14 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
           </button>
         </div>
       )}
-      {board.lists.length === 0 && (
-        <p>
-          {strings.noLists} {canEdit && strings.addFirstList}
-        </p>
-      )}
+      {board.lists.length === 0 && <p className="empty">{strings.noLists}</p>}
       <div className="lists">
         {board.lists.map((list, index) => (
           <ListColumn
             key={list.id}
             {...{ list, index, canEdit, actions }}
             count={board.lists.length}
+            others={board.lists.filter((l) => l !== list)}
             labels={board.labels}
             onOpen={(cardId) => {
               setOpenCard(cardId);
@@ -157,7 +174,7 @@ export function BoardPage({ id, userId }: { id: string; userId: string }) {
           />
         ))}
         {canEdit && (
-          <section className="list">
+          <section className="list new-list">
             <QuickAdd
               label={strings.newListTitle}
               button={strings.addList}
@@ -204,12 +221,14 @@ interface ColumnProps {
   labels: Label[];
   index: number;
   count: number;
+  /** Where its cards can be sent. */
+  others: List[];
   canEdit: boolean;
   actions: Actions;
   onOpen: (cardId: string) => void;
 }
 
-function ListColumn({ list, labels, index, count, canEdit, actions, onOpen }: ColumnProps) {
+function ListColumn({ list, labels, index, count, others, canEdit, actions, onOpen }: ColumnProps) {
   const [settings, setSettings] = useState(false);
   const section = useRef<HTMLElement>(null);
   const over = useDroppableList(section, list.id, canEdit);
@@ -220,8 +239,11 @@ function ListColumn({ list, labels, index, count, canEdit, actions, onOpen }: Co
       aria-label={list.title}
     >
       <div className="list-head">
+        <i className={`marker ${tintOf(list.id)}`} />
         <h2>{list.title}</h2>
-        <span className="hint">{strings.cardCount(list.cards.length)}</span>
+        <span className="count" aria-label={strings.cardCount(list.cards.length)} role="img">
+          {list.cards.length}
+        </span>
         {canEdit && (
           <button
             type="button"
@@ -232,14 +254,18 @@ function ListColumn({ list, labels, index, count, canEdit, actions, onOpen }: Co
               setSettings(true);
             }}
           >
-            ⋯
+            <Icon name="more" />
           </button>
         )}
       </div>
       {list.cards.length > 0 && (
         <ul>
           {list.cards.map((card) => (
-            <CardFace key={card.id} {...{ card, labels, canEdit, actions, onOpen }} marked={over?.before === card.id} />
+            <CardFace
+              key={card.id}
+              {...{ card, labels, others, canEdit, actions, onOpen }}
+              marked={over?.before === card.id}
+            />
           ))}
         </ul>
       )}
@@ -266,6 +292,7 @@ function ListColumn({ list, labels, index, count, canEdit, actions, onOpen }: Co
 interface FaceProps {
   card: Card;
   labels: Label[];
+  others: List[];
   /** A dragged card would land before this one. */
   marked: boolean;
   canEdit: boolean;
@@ -273,9 +300,13 @@ interface FaceProps {
   onOpen: (cardId: string) => void;
 }
 
-function CardFace({ card, labels, marked, canEdit, actions, onOpen }: FaceProps) {
+function CardFace({ card, labels, others, marked, canEdit, actions, onOpen }: FaceProps) {
   const item = useRef<HTMLLIElement>(null);
   const dragging = useDraggableCard(item, card.id, canEdit);
+  const [asking, setAsking] = useState(false);
+  const open = () => {
+    onOpen(card.id);
+  };
   return (
     <li
       ref={item}
@@ -284,18 +315,49 @@ function CardFace({ card, labels, marked, canEdit, actions, onOpen }: FaceProps)
       data-edge={marked ? 'top' : undefined}
       data-dragging={dragging || undefined}
     >
-      <button
-        type="button"
-        className="card-title"
-        data-focus={`card:${card.id}`}
-        onClick={() => {
-          onOpen(card.id);
-        }}
-      >
+      <div className="card-top">
+        <StatusSelect {...{ card, canEdit, actions }} />
+        {canEdit && (
+          <Menu
+            label={strings.cardMenu(card.title)}
+            items={[
+              { text: strings.open, icon: 'open', run: open },
+              ...others.map((l) => ({
+                text: strings.moveTo(l.title),
+                icon: 'move' as const,
+                key: l.id,
+                run: () => {
+                  actions.moveCard(card.id, l.id, l.cards.length);
+                },
+              })),
+              {
+                text: strings.deleteCard,
+                icon: 'bin',
+                danger: true,
+                run: () => {
+                  setAsking(true);
+                },
+              },
+            ]}
+          />
+        )}
+      </div>
+      <button type="button" className="card-title" data-focus={`card:${card.id}`} onClick={open}>
         {card.title}
       </button>
       <CardFacts {...{ card, labels }} />
-      <StatusSelect {...{ card, canEdit, actions }} />
+      {asking && (
+        <ConfirmDialog
+          title={strings.deleteCard}
+          question={strings.askCard(card.title)}
+          onDelete={() => {
+            actions.deleteCard(card);
+          }}
+          onClose={() => {
+            setAsking(false);
+          }}
+        />
+      )}
     </li>
   );
 }

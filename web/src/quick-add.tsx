@@ -25,7 +25,7 @@ export function QuickAdd({ label, button, focusKey, onAdd }: QuickAddProps) {
     <form className="quick-add" onSubmit={submit}>
       <input
         aria-label={label}
-        placeholder={label}
+        placeholder={button}
         data-focus={focusKey}
         autoComplete="off"
         maxLength={LIMITS.title}
@@ -34,9 +34,7 @@ export function QuickAdd({ label, button, focusKey, onAdd }: QuickAddProps) {
           setTitle(e.target.value);
         }}
       />
-      <button type="submit" className="quiet">
-        {button}
-      </button>
+      <button type="submit">{button}</button>
     </form>
   );
 }

@@ -4,6 +4,7 @@ import type { Actions } from './board-actions.ts';
 import { DeleteButton } from './dialog.tsx';
 import { TitleForm } from './dialog-parts.tsx';
 import { focusSoon } from './focus.ts';
+import { Icon } from './icons.tsx';
 import { QuickAdd } from './quick-add.tsx';
 import { strings } from './strings.ts';
 
@@ -20,7 +21,12 @@ export function Checklist({ cardId, items, canEdit, actions }: ChecklistProps) {
   return (
     <section aria-label={strings.checklist}>
       <h3>{strings.checklist}</h3>
-      {items.length > 0 && <p className="hint">{strings.itemsDone(done, items.length)}</p>}
+      {items.length > 0 && (
+        <div className="progress">
+          <progress aria-label={strings.checklist} max={items.length} value={done} />
+          <p className="hint">{strings.itemsDone(done, items.length)}</p>
+        </div>
+      )}
       <ul className="rows">
         {items.map((item, index) => (
           <li key={item.id}>
@@ -47,7 +53,7 @@ export function Checklist({ cardId, items, canEdit, actions }: ChecklistProps) {
                     setEditing(editing === item.id ? null : item.id);
                   }}
                 >
-                  ⋯
+                  <Icon name="more" />
                 </button>
               )}
             </div>

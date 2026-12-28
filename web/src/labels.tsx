@@ -10,6 +10,7 @@ import { DeleteButton, Dialog } from './dialog.tsx';
 import { Select } from './dialog-parts.tsx';
 import { focusSoon } from './focus.ts';
 import { Field, Form } from './form.tsx';
+import { Icon } from './icons.tsx';
 import { strings } from './strings.ts';
 
 /** Which of the board's labels a card has. */
@@ -96,7 +97,7 @@ export function LabelsDialog({ board, actions, onClose }: { board: Board; action
                       setEditing(editing === label.id ? null : label.id);
                     }}
                   >
-                    ⋯
+                    <Icon name="more" />
                   </button>
                 </div>
                 {editing === label.id && (

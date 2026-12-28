@@ -20,14 +20,14 @@ export function StatusSelect({ card, canEdit, actions }: StatusProps) {
   if (!canEdit) {
     const icon = STATUSES.find((s) => s.value === card.status)?.icon;
     return (
-      <span className="status">
+      <span className={`status status-${card.status}`}>
         <span aria-hidden="true">{icon}</span> {strings.status[card.status]}
       </span>
     );
   }
   return (
     <select
-      className="status"
+      className={`status status-${card.status}`}
       aria-label={strings.statusOf(card.title)}
       value={card.status}
       onChange={(e) => {

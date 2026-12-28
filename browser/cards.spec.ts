@@ -49,7 +49,7 @@ test('typed text survives a lost connection, closing the card and a reload', asy
   await description(page).fill('Two litres.');
   await page.route('**/description', (route) => route.abort());
   await button(page, 'Save description').click();
-  await expect(page.getByText('Cannot reach Boardom. Check your connection.')).toBeVisible();
+  await expect(page.getByText('No connection.')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.unroute('**/description');
   await page.reload();

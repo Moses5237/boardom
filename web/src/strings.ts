@@ -4,8 +4,8 @@ import { LIMITS } from '../../shared/src/limits.ts';
 export const strings = {
   appName: 'Boardom',
   loading: 'Loading',
-  offline: 'Cannot reach Boardom. Check your connection.',
-  maybeDone: 'The connection dropped. It may have worked: try logging in.',
+  offline: 'No connection.',
+  maybeDone: 'Connection lost. Try logging in.',
   unexpected: 'Something went wrong. Try again.',
   tryAgain: 'Try again',
 
@@ -24,12 +24,9 @@ export const strings = {
 
   login: 'Log in',
   signup: 'Sign up',
-  signupClosed: 'Boardom is not taking new accounts yet.',
-  haveAccount: 'I have an account',
-  noAccount: 'Create an account',
+  signupClosed: 'Sign-up is closed.',
   forgot: 'Forgot password',
   sendCode: 'Send code',
-  backToLogin: 'Back to log in',
 
   checkMail: 'Check your email',
   codeSentTo: (email: string) => `Enter the code sent to ${email}. It works for 10 minutes.`,
@@ -39,6 +36,25 @@ export const strings = {
   resetTitle: 'Set a new password',
   savePassword: 'Save password',
 
+  /** The board drawn beside the log-in form. */
+  picture: [
+    {
+      list: 'To do',
+      cards: [
+        { title: 'Book the hall', colour: 'purple', status: 'waiting', done: '' },
+        { title: 'Order the cake', colour: 'orange', status: 'waiting', done: '' },
+        { title: 'Write the guest list', colour: 'blue', status: 'working', done: '3/8' },
+      ],
+    },
+    {
+      list: 'This week',
+      cards: [
+        { title: 'Choose the music', colour: 'teal', status: 'working', done: '1/4' },
+        { title: 'Send invitations', colour: 'red', status: 'done', done: '5/5' },
+      ],
+    },
+  ] as const,
+
   account: 'Account',
   signedInAs: (name: string, email: string) => `${name} (${email})`,
   changePassword: 'Change password',
@@ -46,8 +62,8 @@ export const strings = {
   passwordSaved: 'Password changed.',
   deleteAccount: 'Delete account',
   deleteAccountNote: 'Deletes your account and all your boards. This cannot be undone.',
-  passwordToDelete: 'Password to delete the account',
-  showPasswordToDelete: 'Show password to delete the account',
+  passwordToDelete: 'Your password',
+  showPasswordToDelete: 'Show your password',
 
   privacy: 'Privacy',
   privacyText: [
@@ -97,9 +113,10 @@ export const strings = {
   logout: 'Log out',
   logoutAll: 'Log out everywhere',
   noPage: 'Page not found',
-  home: 'Go to Boardom',
+  home: 'Home',
 
   boards: 'Boards',
+  allBoards: 'All boards',
   noBoards: 'No boards yet.',
   newBoard: 'New board',
   addBoard: 'Add board',
@@ -107,9 +124,8 @@ export const strings = {
   addCard: 'Add card',
   newListTitle: 'New list',
   newCardTitle: (list: string) => `New card in ${list}`,
-  boardGone: 'This board does not exist, or you are not on it.',
+  boardGone: 'Board not found.',
   noLists: 'No lists yet.',
-  addFirstList: 'Add the first one, such as To do.',
   viewOnly: 'View only',
 
   title: 'Title',
@@ -118,17 +134,22 @@ export const strings = {
   cancel: 'Cancel',
   boardMenu: 'Board settings',
   listMenu: (title: string) => `Settings for list ${title}`,
+  cardMenu: (title: string) => `Actions for ${title}`,
+  open: 'Open',
+  moveTo: (list: string) => `Move to ${list}`,
+  progress: 'Progress',
   cardCount: (n: number) => (n === 1 ? '1 card' : `${n} cards`),
 
   status: { waiting: 'Waiting', working: 'Working', done: 'Done' },
+  statusTitle: 'Status',
   statusOf: (title: string) => `Status of ${title}`,
 
   description: 'Description',
   saveDescription: 'Save description',
   draftKept: 'Not saved yet.',
-  descriptionChanged: 'This was changed somewhere else since you started. Saving replaces it. The saved text now:',
-  descriptionEmpty: 'The saved text is now empty.',
-  useSaved: 'Discard my text',
+  descriptionChanged: 'Changed somewhere else. Saving replaces this text:',
+  descriptionEmpty: 'Empty.',
+  useSaved: 'Discard',
 
   dueDate: 'Due date',
   saveDate: 'Save date',
@@ -138,7 +159,7 @@ export const strings = {
   overdue: (day: string) => `Overdue ${day}`,
 
   labels: 'Labels',
-  noLabels: 'No labels yet. Add them with Labels, at the top of the board.',
+  noLabels: 'No labels yet.',
   labelName: 'Name',
   colour: 'Colour',
   colours: {
@@ -165,6 +186,7 @@ export const strings = {
   moveDown: 'Move down',
   deleteItem: 'Delete item',
   askItem: (title: string) => `Delete “${title}”?`,
+  cardsDone: (done: number, of: number) => `${done} of ${of} cards done`,
   itemsDone: (done: number, of: number) => `${done} of ${of} done`,
 
   move: 'Move',
@@ -179,7 +201,7 @@ export const strings = {
   undone: 'Undone.',
 
   unsaved: (n: number) => (n === 1 ? '1 change is not saved yet.' : `${n} changes are not saved yet.`),
-  finishFirst: 'Some changes on your boards are not saved yet. Try again when the connection is back.',
+  finishFirst: 'Some changes are not saved yet. Try again when you are online.',
   notSaved: (what: string, why: string) => `Not saved: ${what}. ${why}`,
   addingOf: (title: string) => `new “${title}”`,
   movingOf: (title: string) => `moving “${title}”`,

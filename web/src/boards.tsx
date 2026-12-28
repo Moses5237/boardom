@@ -4,6 +4,8 @@ import { LIMITS } from '../../shared/src/limits.ts';
 import { call } from './api.ts';
 import { CallError } from './call-error.ts';
 import { Field, Form, Link, Page } from './form.tsx';
+import { tintOf } from './icons.tsx';
+import { Loading } from './loading.tsx';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';
 
@@ -27,7 +29,7 @@ export function Boards() {
   useEffect(load, [load]);
 
   return (
-    <Page title={strings.boards}>
+    <Page title={strings.boards} className="overview">
       {problem && (
         <>
           <p role="alert" className="problem">
@@ -38,19 +40,22 @@ export function Boards() {
           </button>
         </>
       )}
-      {!boards && !problem && <p role="status">{strings.loading}</p>}
-      {boards?.length === 0 && <p>{strings.noBoards}</p>}
+      {!boards && !problem && <Loading />}
+      {boards?.length === 0 && <p className="empty">{strings.noBoards}</p>}
       {boards && boards.length > 0 && (
         <ul className="boards">
           {boards.map((b) => (
             <li key={b.id}>
-              <Link to={`/b/${b.id}`}>{b.title}</Link>
+              <Link to={`/b/${b.id}`} className={`tile ${tintOf(b.id)}`}>
+                <i className="tile-art" />
+                <span>{b.title}</span>
+              </Link>
             </li>
           ))}
         </ul>
       )}
       {boards && (
-        <>
+        <section className="new-board">
           <h2>{strings.newBoard}</h2>
           <Form
             submit={strings.addBoard}
@@ -63,7 +68,7 @@ export function Boards() {
           >
             <Field label={strings.title} name="title" autoComplete="off" maxLength={LIMITS.title} />
           </Form>
-        </>
+        </section>
       )}
     </Page>
   );

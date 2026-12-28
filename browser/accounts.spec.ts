@@ -115,7 +115,7 @@ test('an unreachable server is not shown as being logged out', async ({ page }) 
   await signUp(page);
   await page.route('**/api/auth/refresh', (route) => route.abort());
   await page.reload();
-  await expect(page.getByText('Cannot reach Boardom. Check your connection.')).toBeVisible();
+  await expect(page.getByText('No connection.')).toBeVisible();
   await page.unroute('**/api/auth/refresh');
   await button(page, 'Try again').click();
   await expect(heading(page, 'Boards')).toBeVisible();
@@ -179,8 +179,8 @@ test('when the answer to a code is lost, the page says it may have worked', asyn
   });
   await field(page, 'Code').fill(code);
   await button(page, 'Confirm').click();
-  await expect(page.getByText('It may have worked: try logging in.')).toBeVisible();
-  await page.getByRole('link', { name: 'Back to log in' }).click();
+  await expect(page.getByText('Connection lost. Try logging in.')).toBeVisible();
+  await page.getByRole('link', { name: 'Log in' }).click();
   await field(page, 'Email').fill('ada@example.org');
   await field(page, 'Password').fill(PASSWORD);
   await button(page, 'Log in').click();
@@ -191,7 +191,7 @@ test('with sign-up closed the page says so', async ({ page }) => {
   const closed = await startServer('closed');
   try {
     await page.goto(`${closed.origin}/signup`);
-    await expect(page.getByText('Boardom is not taking new accounts yet.')).toBeVisible();
+    await expect(page.getByText('Sign-up is closed.')).toBeVisible();
     await expect(field(page, 'Email')).toBeHidden();
   } finally {
     await closed.stop();
@@ -215,10 +215,10 @@ test('logging out or in reaches the other tabs at once', async ({ page }) => {
 test('an account is deleted with its password, and the address is free again', async ({ page }) => {
   await signUp(page);
   await openAccount(page);
-  await field(page, 'Password to delete the account').fill('not my password');
+  await field(page, 'Your password').fill('not my password');
   await button(page, 'Delete account').click();
   await expect(page.getByText('The current password is wrong.')).toBeVisible();
-  await field(page, 'Password to delete the account').fill(PASSWORD);
+  await field(page, 'Your password').fill(PASSWORD);
   await button(page, 'Delete account').click();
   await expect(heading(page, 'Log in')).toBeVisible();
   await page.reload();
@@ -237,6 +237,6 @@ test('the privacy page opens for everyone, and passes the accessibility rules', 
   await openAccount(page);
   await page.getByRole('link', { name: 'Privacy' }).click();
   await expect(heading(page, 'Privacy')).toBeVisible();
-  await page.getByRole('link', { name: 'Go to Boardom' }).click();
+  await page.getByRole('link', { name: 'Home' }).click();
   await expect(heading(page, 'Boards')).toBeVisible();
 });

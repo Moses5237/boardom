@@ -1,16 +1,19 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Icon } from './icons.tsx';
 import { strings } from './strings.ts';
 
 interface DialogProps {
   title: string;
+  /** For what has a second column. */
+  wide?: boolean;
   onClose: () => void;
   /** Gets a way to close it, to call before the page behind it changes: the focus goes back then. */
   children: (close: () => void) => ReactNode;
 }
 
 /** The browser's own modal dialog: it holds the focus, closes on Esc and gives the focus back. */
-export function Dialog({ title, onClose, children }: DialogProps) {
+export function Dialog({ title, wide = false, onClose, children }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
@@ -26,18 +29,21 @@ export function Dialog({ title, onClose, children }: DialogProps) {
     <dialog
       ref={dialog}
       aria-labelledby={id}
+      className={wide ? 'wide' : undefined}
       onClose={() => {
         // The event comes later; by then development mode may have opened it again.
         if (!dialog.current?.open) onClose();
       }}
     >
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
+      <div className="dialog-head">
+        <h2 id={id} ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
+        <button type="button" className="quiet icon" aria-label={strings.close} onClick={close}>
+          <Icon name="close" />
+        </button>
+      </div>
       {children(close)}
-      <button type="button" className="quiet" onClick={close}>
-        {strings.close}
-      </button>
     </dialog>
   );
 }
@@ -85,5 +91,40 @@ export function DeleteButton({ label, question, onDelete }: { label: string; que
         </button>
       </div>
     </div>
+  );
+}
+
+interface ConfirmProps {
+  title: string;
+  question: string;
+  onDelete: () => void;
+  onClose: () => void;
+}
+
+/** Asks before deleting something from a menu. */
+export function ConfirmDialog({ title, question, onDelete, onClose }: ConfirmProps) {
+  return (
+    <Dialog title={title} onClose={onClose}>
+      {(close) => (
+        <>
+          <p>{question}</p>
+          <div className="row end">
+            <button type="button" className="outline" onClick={close}>
+              {strings.cancel}
+            </button>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                close();
+                onDelete();
+              }}
+            >
+              {strings.delete}
+            </button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }

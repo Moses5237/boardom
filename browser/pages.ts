@@ -50,7 +50,7 @@ export async function quickAdd(page: Page, label: string, title: string): Promis
   await field(page, label).press('Enter');
 }
 
-const cardsIn = (where: Locator) => where.getByRole('listitem').getByRole('button').allTextContents();
+const cardsIn = (where: Locator) => where.getByRole('listitem').locator('.card-title').allTextContents();
 export const expectCards = (page: Page, title: string, cards: string[]) =>
   expect.poll(() => cardsIn(list(page, title))).toEqual(cards);
 

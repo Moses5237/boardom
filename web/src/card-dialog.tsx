@@ -39,35 +39,42 @@ export function CardDialog(props: CardDialogProps) {
     </>
   );
   return (
-    <Dialog title={card.title} onClose={onClose}>
+    <Dialog title={card.title} wide={canEdit} onClose={onClose}>
       {(close) =>
         canEdit ? (
-          <>
-            <StatusSelect {...{ card, canEdit, actions }} />
-            {details && <DescriptionForm {...{ store, details }} cardId={card.id} />}
-            {reading}
-            <DueForm {...{ card, actions }} />
-            <LabelPicker {...{ card, actions }} labels={board.labels} />
-            {details && <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />}
-            <TitleForm
-              title={card.title}
-              close={close}
-              onSave={(title) => {
-                actions.renameCard(card, title);
-              }}
-            />
-            <MoveForm {...{ board, list, card, index, actions, close }} />
-            <section aria-label={strings.deleteCard}>
-              <DeleteButton
-                label={strings.deleteCard}
-                question={strings.askCard(card.title)}
-                onDelete={() => {
-                  close();
-                  actions.deleteCard(card);
+          <div className="columns">
+            <div>
+              {details && <DescriptionForm {...{ store, details }} cardId={card.id} />}
+              {reading}
+              {details && <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />}
+              <TitleForm
+                title={card.title}
+                close={close}
+                onSave={(title) => {
+                  actions.renameCard(card, title);
                 }}
               />
-            </section>
-          </>
+            </div>
+            <div className="side">
+              <section aria-label={strings.statusTitle}>
+                <h3>{strings.statusTitle}</h3>
+                <StatusSelect {...{ card, canEdit, actions }} />
+              </section>
+              <DueForm {...{ card, actions }} />
+              <LabelPicker {...{ card, actions }} labels={board.labels} />
+              <MoveForm {...{ board, list, card, index, actions, close }} />
+              <section aria-label={strings.deleteCard}>
+                <DeleteButton
+                  label={strings.deleteCard}
+                  question={strings.askCard(card.title)}
+                  onDelete={() => {
+                    close();
+                    actions.deleteCard(card);
+                  }}
+                />
+              </section>
+            </div>
+          </div>
         ) : (
           <>
             <p className="facts">

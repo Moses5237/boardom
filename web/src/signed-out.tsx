@@ -49,7 +49,7 @@ export function Login() {
       </Form>
       <nav>
         <Link to="/forgot">{strings.forgot}</Link>
-        <Link to="/signup">{strings.noAccount}</Link>
+        <Link to="/signup">{strings.signup}</Link>
       </nav>
     </Page>
   );
@@ -90,7 +90,7 @@ export function Signup() {
           }}
         />
         <nav>
-          <Link to="/login">{strings.backToLogin}</Link>
+          <Link to="/login">{strings.login}</Link>
         </nav>
       </Page>
     );
@@ -115,7 +115,7 @@ export function Signup() {
         <p>{strings.signupClosed}</p>
       )}
       <nav>
-        <Link to="/login">{strings.haveAccount}</Link>
+        <Link to="/login">{strings.login}</Link>
         <Link to="/privacy">{strings.privacy}</Link>
       </nav>
     </Page>
@@ -146,7 +146,7 @@ export function Forgot() {
           }}
         />
         <nav>
-          <Link to="/login">{strings.backToLogin}</Link>
+          <Link to="/login">{strings.login}</Link>
         </nav>
       </Page>
     );
@@ -163,7 +163,7 @@ export function Forgot() {
         <EmailField />
       </Form>
       <nav>
-        <Link to="/login">{strings.backToLogin}</Link>
+        <Link to="/login">{strings.login}</Link>
       </nav>
     </Page>
   );

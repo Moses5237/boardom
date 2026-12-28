@@ -36,7 +36,7 @@ test('lists, cards and their status are still there after a reload', async ({ pa
   await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
   await expect(status(page, 'milk')).toHaveValue('done');
   await page.getByRole('link', { name: 'Boardom' }).click();
-  await page.getByRole('link', { name: 'Home' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Home' }).click();
   await expect(heading(page, 'Home')).toBeVisible();
 });
 
@@ -154,7 +154,7 @@ test('changes made while the connection is down are kept, and all sent by Try ag
   // Going elsewhere in the app and back loses nothing, and logging out waits.
   await page.getByRole('link', { name: 'Account' }).click();
   await button(page, 'Log out').click();
-  await expect(page.getByText('Some changes on your boards are not saved yet.')).toBeVisible();
+  await expect(page.getByText('Some changes are not saved yet.')).toBeVisible();
   await page.goBack();
   await expectCards(page, 'Shop', ['cheese', 'jam', 'tea']);
   await page.unroute('**/api/**');
@@ -194,7 +194,7 @@ test('a deleted board is gone from the list, and its address says so', async ({ 
   await button(page, 'Delete').click();
   await expect(page.getByText('No boards yet.')).toBeVisible();
   await page.goto(address);
-  await expect(page.getByText('This board does not exist, or you are not on it.')).toBeVisible();
+  await expect(page.getByText('Board not found.')).toBeVisible();
 });
 
 test('the boards, a board and its dialogs pass the accessibility rules on a small phone', async ({ page }) => {
@@ -293,4 +293,43 @@ test('Undo pressed twice undoes once', async ({ page }) => {
   await settled(page, () => status(page, 'bread').selectOption('done'), '/api/cards/');
   await expect(status(page, 'milk')).toHaveValue('waiting');
   expect(sent).toBe(2);
+});
+
+test('the menu of a card moves and deletes it, by mouse and by keyboard', async ({ page }) => {
+  await makeBoard(page);
+  await button(page, 'Actions for bread').click();
+  await page.getByRole('menuitem', { name: 'Move to Shop' }).click();
+  await expectCards(page, 'Shop', ['bread']);
+  await expect(button(page, 'bread')).toBeFocused();
+
+  const menu = button(page, 'Actions for milk');
+  await menu.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Open' })).toBeFocused();
+  await checkAccessible(page);
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('menuitem', { name: 'Delete card' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
+
+  await menu.press('Enter');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Delete card “milk”? This cannot be undone.')).toBeVisible();
+  await button(page, 'Cancel').click();
+  await expectCards(page, 'To do', ['milk', 'eggs']);
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Delete card' }).click();
+  await button(page, 'Delete').click();
+  await expectCards(page, 'To do', ['eggs']);
+});
+
+test('the side panel leads to each board and says which one is open', async ({ page }) => {
+  await makeBoard(page);
+  const panel = page.getByRole('navigation', { name: 'Boards' });
+  await expect(panel.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+  await panel.getByRole('link', { name: 'All boards' }).click();
+  await expect(heading(page, 'Boards')).toBeVisible();
+  await panel.getByRole('link', { name: 'Home' }).click();
+  await expect(heading(page, 'Home')).toBeVisible();
 });

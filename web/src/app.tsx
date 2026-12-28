@@ -8,8 +8,11 @@ import { CallError } from './call-error.ts';
 import { Link, Page } from './form.tsx';
 import { go, usePath } from './navigation.ts';
 import { Privacy } from './privacy.tsx';
+import { Loading } from './loading.tsx';
 import { Forgot, Login, Signup } from './signed-out.tsx';
+import { SidePanel } from './side-panel.tsx';
 import { strings } from './strings.ts';
+import { Welcome } from './welcome.tsx';
 
 const SIGNED_OUT = new Map([
   ['/login', Login],
@@ -57,7 +60,7 @@ export function App() {
   }, [session, target, wanted]);
 
   if (isPublic) return <Privacy />;
-  if (state === 'opening') return <p role="status">{strings.loading}</p>;
+  if (state === 'opening') return <Loading />;
   if (state === 'failed') {
     return (
       <Page title={strings.appName}>
@@ -74,16 +77,19 @@ export function App() {
       </Page>
     );
   }
-  if (!session) return SignedOutPage ? <SignedOutPage /> : null;
+  if (!session) {
+    return SignedOutPage ? (
+      <Welcome>
+        <SignedOutPage />
+      </Welcome>
+    ) : null;
+  }
   return (
-    <>
-      <header>
-        <Link to="/">{strings.appName}</Link>
-        <Link to="/account">{strings.account}</Link>
-      </header>
+    <div className="shell">
+      <SidePanel path={target} user={session.user} />
       {/* A new key: nothing of one person is left when another logs in. */}
       <SignedInPage key={session.user.id} path={target} user={session.user} />
-    </>
+    </div>
   );
 }
 
