@@ -51,29 +51,35 @@ const assignees = (db: Db, cardId: string) =>
   );
 
 export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
-  const { db } = ctx;
+  const { db, live } = ctx;
   const { count, limitCreates } = countersOn(ctx);
 
   app.put<OnCard>('/api/cards/:id/assignees/:userId', onCard, (req, reply) => {
     const { id, userId } = req.params;
     const { boardId, userId: by } = access(ctx, req, 'card', id, 'editor');
-    return tx(db, () => {
+    const isNew = tx(db, () => {
       if (!roleOn(db, boardId, userId)) throw new Refusal(404, 'member_gone', 'That person isn’t on this board');
       const on = assignees(db, id);
       // The same request may come twice.
-      if (on.includes(userId)) return done(reply);
+      if (on.includes(userId)) return false;
       if (on.length >= LIMITS.assignees) throw full('A card', LIMITS.assignees, 'people');
       limitCreates(by);
       db.prepare('INSERT INTO card_assignees (card_id, user_id) VALUES (?, ?)').run(id, userId);
       notify(db, ctx.now(), { kind: 'assigned', to: userId, by, boardId, cardId: id });
-      return done(reply);
+      return true;
     });
+    if (isNew) {
+      live.tell(reply, boardId, { card: id });
+      live.tellPeople([userId]);
+    }
+    return done(reply);
   });
 
   app.delete<OnCard>('/api/cards/:id/assignees/:userId', onCard, (req, reply) => {
     const { id, userId } = req.params;
-    access(ctx, req, 'card', id, 'editor');
+    const { boardId } = access(ctx, req, 'card', id, 'editor');
     db.prepare('DELETE FROM card_assignees WHERE card_id = ? AND user_id = ?').run(id, userId);
+    live.tell(reply, boardId, { card: id });
     return done(reply);
   });
 
@@ -111,12 +117,12 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId } = access(ctx, req, 'card', cardId, 'editor');
       const { id } = req.body;
       const wanted = readText(req.body.text);
-      return tx(db, () => {
+      const isNew = tx(db, () => {
         const old = db.prepare('SELECT card_id AS card, user_id AS by FROM comments WHERE id = ?').get(id) as
           { card: string; by: string | null } | undefined;
         if (old) {
           if (old.card !== cardId || old.by !== userId) throw taken();
-          return readComment(id);
+          return false;
         }
         if (count('SELECT count(*) AS n FROM comments WHERE card_id = ?', cardId) >= LIMITS.comments) {
           throw full('A card', LIMITS.comments, 'comments');
@@ -133,9 +139,15 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
         for (const to of assignees(db, cardId)) {
           notify(db, ctx.now(), { kind: 'comment', to, by: userId, boardId, cardId });
         }
-        reply.code(201);
-        return readComment(id);
+        return true;
       });
+      const comment = readComment(id);
+      if (isNew) {
+        live.tell(reply, boardId, { card: cardId, comment });
+        live.tellPeople(assignees(db, cardId).filter((to) => to !== userId));
+        reply.code(201);
+      }
+      return comment;
     },
   );
 
@@ -152,6 +164,8 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   const authorOf = (id: string) =>
     (db.prepare('SELECT user_id AS by FROM comments WHERE id = ?').get(id) as { by: string | null }).by;
+  const cardOf = (id: string) =>
+    (db.prepare('SELECT card_id AS card FROM comments WHERE id = ?').get(id) as { card: string }).card;
   const notYours = () => new Refusal(403, 'forbidden', 'You can’t change that comment');
 
   app.patch<ById & { Body: { text: string } }>(
@@ -162,22 +176,25 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId } = access(ctx, req, 'comment', id, 'editor');
       if (authorOf(id) !== userId) throw notYours();
       const wanted = readText(req.body.text);
-      return tx(db, () => {
+      tx(db, () => {
         const { text: old } = readComment(id);
-        if (old === wanted) return done(reply);
+        if (old === wanted) return;
         limitCreates(userId);
         checkRoom(boardId, wanted, old);
         db.prepare('UPDATE comments SET text = ?, edited = 1 WHERE id = ?').run(wanted, id);
-        return done(reply);
       });
+      live.tell(reply, boardId, { card: cardOf(id), comment: readComment(id) });
+      return done(reply);
     },
   );
 
   app.delete<ById>('/api/comments/:id', byId, (req, reply) => {
     const { id } = req.params;
-    const { userId, role } = access(ctx, req, 'comment', id, 'editor');
+    const { boardId, userId, role } = access(ctx, req, 'comment', id, 'editor');
     if (role !== 'owner' && authorOf(id) !== userId) throw notYours();
+    const card = cardOf(id);
     db.prepare('DELETE FROM comments WHERE id = ?').run(id);
+    live.tell(reply, boardId, { card, commentGone: id });
     return done(reply);
   });
 
@@ -205,6 +222,8 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
         id,
         req.body.upTo,
       );
+      // Their other tabs and devices.
+      live.tellPeople([id]);
       return done(reply);
     },
   );

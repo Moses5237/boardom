@@ -20,6 +20,7 @@ export const aBoard = (): Board => ({
   role: 'owner',
   labels: [],
   members: [],
+  seq: 1,
   lists: [
     { id: 'todo', title: 'todo', cards: ['a', 'b', 'c'].map(aCard) },
     { id: 'done', title: 'done', cards: [] },

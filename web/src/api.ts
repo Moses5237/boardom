@@ -1,4 +1,5 @@
 import type { ApiError, Session } from '../../shared/src/api.ts';
+import { SEQ_HEADER } from '../../shared/src/live.ts';
 import { CallError } from './call-error.ts';
 import type { Method } from './call-error.ts';
 import { strings } from './strings.ts';
@@ -10,7 +11,10 @@ function csrf(): string {
   return pair?.slice(CSRF_COOKIE.length + 1) ?? '';
 }
 
-async function send<T>(method: Method, path: string, body?: object, accessToken?: string): Promise<T> {
+/** Told the `seq` of a change on a board, before its answer is given. See live.ts. */
+type OnSeq = (seq: number) => void;
+
+async function send<T>(method: Method, path: string, body?: object, accessToken?: string, onSeq?: OnSeq): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api/${path}`, {
@@ -26,6 +30,8 @@ async function send<T>(method: Method, path: string, body?: object, accessToken?
   } catch {
     throw new CallError('offline', strings.offline);
   }
+  const seq = Number(res.headers.get(SEQ_HEADER));
+  if (res.ok && seq) onSeq?.(seq);
   if (res.status === 204) return undefined as T;
   const answer: unknown = await res.json().catch(() => null);
   if (res.ok && answer !== null) return answer as T;
@@ -93,22 +99,29 @@ async function renew(refused?: string): Promise<Session | null> {
   });
 }
 
-export const openSession = () => renew();
+/** `refused` as above. */
+export const openSession = (refused?: string) => renew(refused);
 
 /** A request as the signed-in person, or as `asked` when it is about something done earlier. */
-export async function call<T = undefined>(method: Method, path: string, body?: object, asked = userId()): Promise<T> {
+export async function call<T = undefined>(
+  method: Method,
+  path: string,
+  body?: object,
+  asked = userId(),
+  onSeq?: OnSeq,
+): Promise<T> {
   /** Someone else may have logged in on another tab: what one person did is never sent as another. */
   const same = (now: Session | null) => (now?.user.id === asked ? now : null);
   const first = same(await renew());
   if (!first) throw new CallError('signed_out', strings.unexpected);
   try {
-    return await send<T>(method, path, body, first.accessToken);
+    return await send<T>(method, path, body, first.accessToken, onSeq);
   } catch (err) {
     if (!(err instanceof CallError) || err.code !== 'signed_out') throw err;
     // Refused before it did anything, so it is safe to send again. Only a refused refresh logs out.
     const second = same(await renew(first.accessToken));
     if (!second) throw err;
-    return send<T>(method, path, body, second.accessToken);
+    return send<T>(method, path, body, second.accessToken, onSeq);
   }
 }
 

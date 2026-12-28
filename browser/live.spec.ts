@@ -1,0 +1,170 @@
+import { expect, test } from '@playwright/test';
+import type { Page, WebSocketRoute } from '@playwright/test';
+import {
+  button,
+  card,
+  checkAccessible,
+  expectCards,
+  field,
+  heading,
+  invite,
+  list,
+  makeBoard,
+  quickAdd,
+  signUp,
+  status,
+} from './pages.ts';
+import { startServer } from './server.ts';
+
+// Two people on one board, neither of whom reloads.
+
+let server: Awaited<ReturnType<typeof startServer>>;
+let bob: Page;
+/** Bob's connections, to break. */
+let lines: WebSocketRoute[];
+let blocked: boolean;
+
+test.beforeEach(async ({ page, browser }) => {
+  server = await startServer();
+  await signUp(page, server);
+  await makeBoard(page);
+  bob = await (await browser.newContext()).newPage();
+  [lines, blocked] = [[], false];
+  await bob.routeWebSocket(/\/api\/live$/, (line) => {
+    if (blocked) {
+      void line.close();
+      return;
+    }
+    line.connectToServer();
+    lines.push(line);
+  });
+  await signUp(bob, server, undefined, 'Bob');
+});
+test.afterEach(async () => {
+  await bob.context().close();
+  await server.stop();
+});
+
+/** Bob joins, without reloading: the invite shows by itself. */
+async function bobJoins(page: Page, role: 'Can edit' | 'Can view' = 'Can edit'): Promise<void> {
+  await invite(page, role);
+  await button(page, 'Close').click();
+  await button(bob, 'Join Home').click();
+  await expect(heading(bob, 'Home')).toBeVisible();
+  await expectCards(bob, 'To do', ['milk', 'bread', 'eggs']);
+}
+const bell = (who: Page) => who.getByRole('button', { name: /^Notifications/ });
+const comments = (who: Page) => who.getByRole('region', { name: 'Comments' });
+
+test('an invite, and what each does on the board, shows for the other at once', async ({ page }) => {
+  await bobJoins(page);
+  await expect(bell(page)).toHaveAccessibleName('Notifications 1 new');
+  await quickAdd(page, 'Add card to To do', 'tea');
+  await expectCards(bob, 'To do', ['milk', 'bread', 'eggs', 'tea']);
+  await status(bob, 'milk').selectOption('done');
+  await expect(status(page, 'milk')).toHaveValue('done');
+  await button(page, 'Actions for milk').click();
+  await page.getByRole('menuitem', { name: 'Move to Shop' }).click();
+  await expectCards(bob, 'Shop', ['milk']);
+  await quickAdd(bob, 'Add list', 'Later');
+  await expect(list(page, 'Later')).toBeVisible();
+  // His own changes are not done twice when the news of them comes back.
+  await expectCards(bob, 'Shop', ['milk']);
+  await expect(list(bob, 'Later')).toHaveCount(1);
+});
+
+test('an open card stays up to date, and what is typed there stays', async ({ page }) => {
+  await bobJoins(page);
+  await button(page, 'milk').click();
+  await button(bob, 'milk').click();
+  await field(bob, 'New comment').fill('Half written');
+  await page.getByRole('checkbox', { name: 'Bob' }).check();
+  await expect(bob.getByRole('checkbox', { name: 'Bob' })).toBeChecked();
+  await expect(bell(bob)).toHaveAccessibleName('Notifications 1 new');
+  await page.getByRole('textbox', { name: 'Add item' }).fill('Two litres');
+  await page.getByRole('textbox', { name: 'Add item' }).press('Enter');
+  await expect(bob.getByRole('checkbox', { name: 'Two litres' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Description' }).fill('The blue one');
+  await button(page, 'Save description').click();
+  await expect(bob.getByRole('textbox', { name: 'Description' })).toHaveValue('The blue one');
+  await field(page, 'New comment').fill('Any brand');
+  await button(page, 'Add comment').click();
+  await expect(comments(bob).getByText('Any brand')).toBeVisible();
+  await button(bob, 'Add comment').click();
+  await expect(comments(page).getByRole('listitem')).toHaveCount(2);
+  await expect(comments(bob).getByRole('listitem')).toHaveCount(2);
+  await expect(comments(page).getByText('Half written')).toBeVisible();
+});
+
+test('when someone deletes the open card, it says so and keeps what was typed', async ({ page }) => {
+  await bobJoins(page);
+  await button(bob, 'milk').click();
+  await field(bob, 'New comment').fill('Half written');
+  await button(page, 'Actions for milk').click();
+  await page.getByRole('menuitem', { name: 'Delete card' }).click();
+  await button(page, 'Delete').click();
+  const gone = bob.getByRole('dialog', { name: 'milk' });
+  await expect(gone.getByText('This card was deleted')).toBeVisible();
+  await expect(gone.getByText('Half written')).toBeVisible();
+  await checkAccessible(bob);
+  await gone.getByRole('button', { name: 'Close' }).click();
+  await expect(gone).toHaveCount(0);
+  await expectCards(bob, 'To do', ['bread', 'eggs']);
+  // Deleting it oneself says nothing of the kind.
+  await button(page, 'bread').click();
+  await button(page, 'Delete card').click();
+  await button(page, 'Delete').last().click();
+  await expectCards(page, 'To do', ['eggs']);
+  await expect(page.getByText('This card was deleted')).toHaveCount(0);
+});
+
+test('after a break both have the same board again; without a live line it says so', async ({ page }) => {
+  await bobJoins(page);
+  blocked = true;
+  await lines.at(-1)?.close();
+  await quickAdd(page, 'Add card to To do', 'tea');
+  await expect(card(page, 'tea')).toBeVisible();
+  await expect(bob.getByText('Changes by others show once a minute')).toBeVisible({ timeout: 15_000 });
+  await expectCards(bob, 'To do', ['milk', 'bread', 'eggs']);
+  // He can still work.
+  await quickAdd(bob, 'Add card to To do', 'jam');
+  await expectCards(page, 'To do', ['milk', 'bread', 'eggs', 'tea', 'jam']);
+  blocked = false;
+  await bob.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expectCards(bob, 'To do', ['milk', 'bread', 'eggs', 'tea', 'jam']);
+  await expect(bob.getByText('Changes by others show once a minute')).toHaveCount(0);
+});
+
+test('someone removed loses the board at once; a new role counts at once', async ({ page }) => {
+  await bobJoins(page);
+  await button(page, 'Members').click();
+  await field(page, 'Role of Bob').selectOption('Can view');
+  await expect(bob.getByText('View only')).toBeVisible();
+  await expect(field(bob, 'Add list')).toHaveCount(0);
+  await button(page, 'Remove Bob').click();
+  await button(page, 'Remove').last().click();
+  await expect(bob.getByText('Board not found')).toBeVisible();
+  await expect(bob.getByRole('navigation').getByRole('link', { name: 'Home' })).toHaveCount(0);
+});
+
+test('logging out everywhere logs out the other browser at once', async ({ page, browser }) => {
+  const phone = await (await browser.newContext()).newPage();
+  await phone.goto(`${server.origin}/login`);
+  await field(phone, 'Email').fill('ada@example.org');
+  await field(phone, 'Password').fill('correct horse battery');
+  await button(phone, 'Log in').click();
+  await expect(heading(phone, 'Boards')).toBeVisible();
+  await page.goto(`${server.origin}/account`);
+  await button(page, 'Log out everywhere').click();
+  await expect(heading(phone, 'Log in')).toBeVisible();
+  await phone.context().close();
+});
+
+test('the focus goes along when someone else moves the card it is on', async ({ page }) => {
+  await bobJoins(page);
+  await button(bob, 'milk').focus();
+  await button(page, 'Actions for milk').click();
+  await page.getByRole('menuitem', { name: 'Move to Shop' }).click();
+  await expectCards(bob, 'Shop', ['milk']);
+  await expect(button(bob, 'milk')).toBeFocused();
+});

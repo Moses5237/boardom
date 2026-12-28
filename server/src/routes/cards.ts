@@ -59,7 +59,7 @@ function readName(raw: string): string {
 }
 
 export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
-  const { db } = ctx;
+  const { db, live } = ctx;
   const { count, limitCreates } = countersOn(ctx);
 
   app.get<ById>('/api/cards/:id', byId, (req): CardDetails => {
@@ -86,15 +86,15 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
         }),
       },
     },
-    (req): Description => {
+    (req, reply): Description => {
       const { boardId, userId } = access(ctx, req, 'card', req.params.id, 'editor');
       const wanted = manyLines(req.body.description);
-      return tx(db, () => {
+      const kept = tx(db, () => {
         const now = db
           .prepare('SELECT description, revision FROM cards WHERE id = ?')
           .get(req.params.id) as unknown as Description;
         // Also when the answer to an earlier try was lost.
-        if (now.description === wanted) return now;
+        if (now.description === wanted) return { ...now, same: true };
         if (now.revision !== req.body.revision) {
           throw new Refusal(409, 'conflict', 'Someone else changed the description');
         }
@@ -110,8 +110,10 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
         }
         const revision = now.revision + 1;
         db.prepare('UPDATE cards SET description = ?, revision = ? WHERE id = ?').run(wanted, revision, req.params.id);
-        return { description: wanted, revision };
+        return { description: wanted, revision, same: false };
       });
+      if (!kept.same) live.tell(reply, boardId, { card: req.params.id, details: true });
+      return { description: kept.description, revision: kept.revision };
     },
   );
 
@@ -122,11 +124,11 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId } = access(ctx, req, 'board', req.params.id, 'editor');
       const { id, colour } = req.body;
       const name = readName(req.body.name);
-      return tx(db, () => {
+      const made = tx(db, () => {
         const at = boardOf(db, 'label', id);
         if (at !== null) {
           if (at !== boardId) throw taken();
-          return db.prepare('SELECT id, name, colour FROM labels WHERE id = ?').get(id) as unknown as Label;
+          return null;
         }
         if (count('SELECT count(*) AS n FROM labels WHERE board_id = ?', boardId) >= LIMITS.labels) {
           throw full('A board', LIMITS.labels, 'labels');
@@ -139,9 +141,12 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
           colour,
           ctx.now(),
         );
-        reply.code(201);
         return { id, name, colour };
       });
+      if (!made) return db.prepare('SELECT id, name, colour FROM labels WHERE id = ?').get(id) as unknown as Label;
+      live.tell(reply, boardId, 'head');
+      reply.code(201);
+      return made;
     },
   );
 
@@ -149,20 +154,22 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
     '/api/labels/:id',
     { schema: { params, body: object(label) } },
     (req, reply) => {
-      access(ctx, req, 'label', req.params.id, 'editor');
+      const { boardId } = access(ctx, req, 'label', req.params.id, 'editor');
       const { colour } = req.body;
       db.prepare('UPDATE labels SET name = ?, colour = ? WHERE id = ?').run(
         readName(req.body.name),
         colour,
         req.params.id,
       );
+      live.tell(reply, boardId, 'head');
       return done(reply);
     },
   );
 
   app.delete<ById>('/api/labels/:id', byId, (req, reply) => {
-    access(ctx, req, 'label', req.params.id, 'editor');
+    const { boardId } = access(ctx, req, 'label', req.params.id, 'editor');
     db.prepare('DELETE FROM labels WHERE id = ?').run(req.params.id);
+    live.tell(reply, boardId, 'head');
     return done(reply);
   });
 
@@ -172,13 +179,15 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
     // Only the board's own: another board's label would show its name here.
     if (boardOf(db, 'label', labelId) !== boardId) throw new Refusal(404, 'label_gone', 'That label was deleted');
     db.prepare('INSERT INTO card_labels (card_id, label_id) VALUES (?, ?) ON CONFLICT DO NOTHING').run(id, labelId);
+    live.tell(reply, boardId, { card: id });
     return done(reply);
   });
 
   app.delete<OnCard>('/api/cards/:id/labels/:labelId', onCard, (req, reply) => {
     const { id, labelId } = req.params;
-    access(ctx, req, 'card', id, 'editor');
+    const { boardId } = access(ctx, req, 'card', id, 'editor');
     db.prepare('DELETE FROM card_labels WHERE card_id = ? AND label_id = ?').run(id, labelId);
+    live.tell(reply, boardId, { card: id });
     return done(reply);
   });
 
@@ -187,15 +196,15 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
     { schema: { params, body: create } },
     (req, reply): ChecklistItem => {
       const cardId = req.params.id;
-      const { userId } = access(ctx, req, 'card', cardId, 'editor');
+      const { boardId, userId } = access(ctx, req, 'card', cardId, 'editor');
       const { id } = req.body;
       const wanted = readTitle(req.body.title);
-      return tx(db, () => {
+      const { item, isNew } = tx(db, () => {
         const old = db.prepare('SELECT card_id, title, done FROM checklist_items WHERE id = ?').get(id) as
           { card_id: string; title: string; done: number } | undefined;
         if (old) {
           if (old.card_id !== cardId) throw taken();
-          return { id, title: old.title, done: old.done === 1 };
+          return { item: { id, title: old.title, done: old.done === 1 }, isNew: false };
         }
         if (count('SELECT count(*) AS n FROM checklist_items WHERE card_id = ?', cardId) >= LIMITS.items) {
           throw full('A checklist', LIMITS.items, 'items');
@@ -208,17 +217,24 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
           wanted,
           position,
         );
-        reply.code(201);
-        return { id, title: wanted, done: false };
+        return { item: { id, title: wanted, done: false }, isNew: true };
       });
+      if (isNew) {
+        live.tell(reply, boardId, { card: cardId, details: true });
+        reply.code(201);
+      }
+      return item;
     },
   );
+
+  const cardOf = (itemId: string) =>
+    (db.prepare('SELECT card_id AS card FROM checklist_items WHERE id = ?').get(itemId) as { card: string }).card;
 
   app.patch<ById & { Body: ItemChange }>(
     '/api/items/:id',
     { schema: { params, body: object({ title, done: { type: 'boolean' } }, []) } },
     (req, reply) => {
-      access(ctx, req, 'item', req.params.id, 'editor');
+      const { boardId } = access(ctx, req, 'item', req.params.id, 'editor');
       const wanted = req.body.title === undefined ? null : readTitle(req.body.title);
       const ticked = req.body.done === undefined ? null : Number(req.body.done);
       db.prepare('UPDATE checklist_items SET title = coalesce(?, title), done = coalesce(?, done) WHERE id = ?').run(
@@ -226,26 +242,33 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
         ticked,
         req.params.id,
       );
+      live.tell(reply, boardId, { card: cardOf(req.params.id), details: true });
       return done(reply);
     },
   );
 
   app.delete<ById>('/api/items/:id', byId, (req, reply) => {
-    access(ctx, req, 'item', req.params.id, 'editor');
+    const { boardId } = access(ctx, req, 'item', req.params.id, 'editor');
+    const card = cardOf(req.params.id);
     db.prepare('DELETE FROM checklist_items WHERE id = ?').run(req.params.id);
+    live.tell(reply, boardId, { card, details: true });
     return done(reply);
   });
 
-  app.post<ById & { Body: Place }>('/api/items/:id/move', { schema: { params, body: object(place) } }, (req): Moved => {
-    const { id } = req.params;
-    access(ctx, req, 'item', id, 'editor');
-    return tx(db, () => {
-      const { card_id: cardId } = db.prepare('SELECT card_id FROM checklist_items WHERE id = ?').get(id) as {
-        card_id: string;
-      };
-      const { position, after } = placeIn(db, 'items', cardId, id, req.body);
-      db.prepare('UPDATE checklist_items SET position = ? WHERE id = ?').run(position, id);
-      return { after };
-    });
-  });
+  app.post<ById & { Body: Place }>(
+    '/api/items/:id/move',
+    { schema: { params, body: object(place) } },
+    (req, reply): Moved => {
+      const { id } = req.params;
+      const { boardId } = access(ctx, req, 'item', id, 'editor');
+      const card = cardOf(id);
+      const moved = tx(db, () => {
+        const { position, after } = placeIn(db, 'items', card, id, req.body);
+        db.prepare('UPDATE checklist_items SET position = ? WHERE id = ?').run(position, id);
+        return { after };
+      });
+      live.tell(reply, boardId, { card, details: true });
+      return moved;
+    },
+  );
 }

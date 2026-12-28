@@ -1,8 +1,10 @@
 import type { CardDetails, Description } from '../../shared/src/api.ts';
-import { changeCard, changeDescription } from './board-changes.ts';
+import type { BoardNews } from '../../shared/src/live.ts';
+import { applyNews, changeCard, changeDescription, findCard } from './board-changes.ts';
 import type { Board } from './board-changes.ts';
 import { CallError } from './call-error.ts';
 import type { Method } from './call-error.ts';
+import type { BoardListener } from './live.ts';
 import { strings } from './strings.ts';
 
 /** Asks the server as the person whose board it is. */
@@ -40,7 +42,7 @@ const asCallError = (err: unknown) =>
  * One person's copy of one board. A change shows at once and is sent in the background, one at a time and
  * in order. It outlives the page, so going elsewhere in the app loses nothing.
  */
-export class BoardStore {
+export class BoardStore implements BoardListener {
   state: BoardState = { board: null, gone: false, problem: '', refused: [], unsaved: 0 };
   readonly userId: string;
   readonly id: string;
@@ -59,6 +61,17 @@ export class BoardStore {
   private latest: Promise<void> = Promise.resolve();
   private sent = 0;
   private closed = false;
+  /** Changes by others arrive by themselves. */
+  private following = false;
+  /** Reads of the board under way, and what was told meanwhile: their answers may be from before it. */
+  private reading = 0;
+  private told: { news: BoardNews; seq: number }[] = [];
+  /** A board read before this one may miss something that was never told. */
+  private needs = 0;
+  private detailReads = 0;
+  /** The `seq` of the change that was last saved here. */
+  private answered = 0;
+  private readonly listeners = new Set<(news: BoardNews | null) => void>();
 
   constructor(id: string, userId: string, request: Request, onLoaded: (board: Board) => void) {
     this.id = id;
@@ -73,6 +86,67 @@ export class BoardStore {
       this.watchers.delete(changed);
     };
   };
+
+  /** Hears what others change, or null when it may have missed something. */
+  onNews(tell: (news: BoardNews | null) => void): () => void {
+    this.listeners.add(tell);
+    return () => {
+      this.listeners.delete(tell);
+    };
+  }
+
+  private tellNews(news: BoardNews | null): void {
+    for (const tell of this.listeners) tell(news);
+  }
+
+  readonly ready = (seq: number) => {
+    this.following = true;
+    this.needs = seq;
+    // What was waiting for a connection can go now.
+    if (this.state.problem) void this.retry();
+    else if (!this.reading && this.saved?.seq !== seq) void this.load();
+    else void this.readDetails();
+    this.tellNews(null);
+  };
+
+  readonly lost = () => {
+    this.following = false;
+  };
+
+  readonly gone = () => {
+    void this.load();
+  };
+
+  readonly news = (news: BoardNews, seq: number) => {
+    if (this.reading) this.told.push({ news, seq });
+    if (this.saved && seq > this.saved.seq) {
+      this.saved = { ...applyNews(this.saved, news), seq };
+      this.show();
+    }
+    if (news.kind === 'card' && news.details && news.card.id === this.opened) void this.readDetails();
+    this.tellNews(news);
+  };
+
+  /** Told before the answer to a change here. */
+  readonly answeredWith = (seq: number) => {
+    this.answered = seq;
+  };
+
+  /** Without a live connection, now and then. */
+  poll(): void {
+    void this.retry();
+    this.tellNews(null);
+  }
+
+  /** After a change that didn't go through here: the board shows something of it. */
+  async refresh(): Promise<void> {
+    if (!this.following) await this.load();
+  }
+
+  /** Whether the server still has this card, as far as is known. */
+  has(cardId: string): boolean {
+    return this.saved !== null && findCard(this.saved, cardId) !== null;
+  }
 
   private show(what: Partial<BoardState> = {}): void {
     const board = this.saved && this.waiting.reduce((b, change) => change.apply(b), this.saved);
@@ -90,6 +164,27 @@ export class BoardStore {
     }
   }
 
+  /** Someone changed what is on the open card. */
+  private async readDetails(): Promise<void> {
+    const id = this.opened;
+    if (!id) return;
+    const mine = ++this.detailReads;
+    const { sent } = this;
+    try {
+      const details = await this.details(id);
+      if (this.closed || mine !== this.detailReads) return;
+      if (sent !== this.sent) {
+        await this.readDetails();
+        return;
+      }
+      if (this.saved && details) this.saved = changeCard(this.saved, id, { details });
+      this.show();
+    } catch {
+      // This says what is wrong.
+      if (!this.closed && mine === this.detailReads) await this.load();
+    }
+  }
+
   openCard(id: string): Promise<void> {
     this.opened = id;
     return this.load();
@@ -99,7 +194,9 @@ export class BoardStore {
   async saveDescription(cardId: string, text: Description): Promise<Description> {
     const kept = (await this.request('PUT', `cards/${cardId}/description`, text)) as Description;
     this.sent++;
-    if (this.saved) this.saved = changeDescription(this.saved, cardId, kept);
+    // Unless a newer one was read meanwhile.
+    const now = this.saved && findCard(this.saved, cardId)?.card.details?.revision;
+    if (this.saved && (now ?? 0) <= kept.revision) this.saved = changeDescription(this.saved, cardId, kept);
     this.show();
     return kept;
   }
@@ -111,12 +208,23 @@ export class BoardStore {
   }
 
   private async read(): Promise<void> {
+    this.reading++;
+    try {
+      await this.readOnce();
+    } finally {
+      this.reading--;
+      if (!this.reading) this.told = [];
+    }
+  }
+
+  private async readOnce(): Promise<void> {
     const mine = ++this.loads;
-    const { sent } = this;
+    const { sent, opened } = this;
+    const mineDetails = ++this.detailReads;
     try {
       const [fresh, details] = await Promise.all([
         this.request('GET', `boards/${this.id}`) as Promise<Board>,
-        this.opened && this.details(this.opened),
+        opened && this.details(opened),
       ]);
       if (this.closed) return;
       if (mine !== this.loads) {
@@ -124,11 +232,17 @@ export class BoardStore {
         return;
       }
       // This answer may be from before a change that has been saved since.
-      if (sent !== this.sent) {
+      if (sent !== this.sent || fresh.seq < this.needs) {
         await this.load();
         return;
       }
-      this.saved = this.opened && details ? changeCard(fresh, this.opened, { details }) : fresh;
+      // A read of only the details that began later has newer ones, or will.
+      const kept = this.saved && opened && findCard(this.saved, opened)?.card.details;
+      const newest = mineDetails === this.detailReads ? details : kept;
+      this.saved = opened && newest ? changeCard(fresh, opened, { details: newest }) : fresh;
+      for (const { news, seq } of this.told) {
+        if (seq > this.saved.seq) this.saved = { ...applyNews(this.saved, news), seq };
+      }
       // It may have been gone before: they were invited (again) since.
       this.show(this.waiting.length ? { gone: false } : { gone: false, problem: '' });
       if (this.state.board) this.onLoaded(this.state.board);
@@ -175,6 +289,7 @@ export class BoardStore {
     let refused = false;
     for (let next = this.waiting[0]; next; next = this.waiting[0]) {
       let problem: CallError | null = null;
+      this.answered = 0;
       try {
         await next.send(this.request);
       } catch (err) {
@@ -189,7 +304,8 @@ export class BoardStore {
       this.waiting.shift();
       this.sent++;
       if (problem) refused = true;
-      else if (this.saved) this.saved = next.apply(this.saved);
+      // Unless it was told already, maybe with something newer after it.
+      else if (this.saved && !(this.answered && this.answered <= this.saved.seq)) this.saved = next.apply(this.saved);
       this.show(
         problem ? { refused: [...this.state.refused, strings.notSaved(next.label, problem.message)] } : undefined,
       );

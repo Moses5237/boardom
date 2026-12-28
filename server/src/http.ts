@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiError } from '../../shared/src/api.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
+import type { Live } from './live.ts';
 import type { Mail } from './mails.ts';
 import { readAccess } from './sessions.ts';
 import type { SignedIn } from './sessions.ts';
@@ -14,6 +15,7 @@ export interface Ctx {
   /** Sends in the background: the answer must not wait for it, or its timing would say who has an account. */
   mail: (to: string, mail: Mail) => void;
   hash: (password: string) => Promise<string>;
+  live: Live;
 }
 
 /** Thrown to answer a request with an error the person or the web app can act on. */

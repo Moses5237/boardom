@@ -11,9 +11,11 @@
   },
   "dependencies": {
     "@fastify/static": "11.0.0",
+    "@fastify/websocket": "11.3.8",
     "fastify": "5.12.10"
   },
   "devDependencies": {
-    "@types/node": "24.19.5"
+    "@types/node": "24.19.5",
+    "@types/ws": "8.18.2"
   }
 }

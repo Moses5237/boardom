@@ -283,6 +283,8 @@ test('every board route lets in only the roles it should; to a stranger the boar
   const open = [
     'GET /api/health',
     'GET /api/site',
+    // A WebSocket: who hears what is tested in live.test.ts.
+    'GET /api/live',
     'GET /api/boards',
     'POST /api/boards',
     'POST /api/account/password',

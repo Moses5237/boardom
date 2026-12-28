@@ -157,6 +157,8 @@ export interface Board extends BoardSummary {
   members: Named[];
   labels: Label[];
   lists: List[];
+  /** Goes up with each change on it. See live.ts. */
+  seq: number;
 }
 
 /** POST /api/boards, /api/boards/:id/lists (added last) and /api/lists/:id/cards (added last). */

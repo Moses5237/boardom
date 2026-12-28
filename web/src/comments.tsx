@@ -4,7 +4,9 @@ import type { Comment, CommentList } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
 import { call } from './api.ts';
 import type { BoardStore } from './board-store.ts';
+import type { BoardNews } from '../../shared/src/live.ts';
 import { CallError } from './call-error.ts';
+import { putComment, readAgain as merge, removeComment } from './comment-changes.ts';
 import { Face } from './card-facts.tsx';
 import { timeText } from './days.ts';
 import { LeftDraft } from './description.tsx';
@@ -17,6 +19,12 @@ import { strings } from './strings.ts';
 /** The board changed under them: a card or comment is gone, or they may do less now. */
 const STALE = new Set(['forbidden', 'not_found']);
 const messageOf = (err: unknown) => (err instanceof CallError ? err.message : strings.unexpected);
+
+const withNews = (list: CommentList, news: BoardNews): CommentList => {
+  if (news.kind !== 'card') return list;
+  if (news.commentGone) return removeComment(list, news.commentGone);
+  return news.comment ? putComment(list, news.comment) : list;
+};
 
 interface CommentsProps {
   store: BoardStore;
@@ -42,21 +50,36 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
   const list = useRef<HTMLUListElement>(null);
   const reads = useRef(0);
   const loaded = useRef(false);
+  /** Told while the comments are being read: the answer may be from before it. */
+  const told = useRef<BoardNews[]>([]);
   const path = `cards/${cardId}/comments`;
 
   const load = useCallback(async (): Promise<void> => {
     const mine = ++reads.current;
+    told.current = [];
     try {
       const answer = await call<CommentList>('GET', path, undefined, userId);
       if (mine !== reads.current) return;
       loaded.current = true;
-      setFound(answer);
+      const since = told.current;
+      setFound((now) => since.reduce(withNews, merge(now, answer)));
       setProblem('');
     } catch (err) {
       if (mine === reads.current) setProblem(messageOf(err));
     }
   }, [path, userId]);
   useEffect(() => void load(), [load]);
+  useEffect(
+    () =>
+      store.onNews((news) => {
+        if (news === null) void load();
+        else if (news.kind === 'card' && news.card.id === cardId) {
+          told.current.push(news);
+          setFound((now) => now && withNews(now, news));
+        }
+      }),
+    [store, cardId, load],
+  );
 
   const lineOf = (id?: string) => list.current?.querySelector(`[data-comment="${id}"]`);
 
@@ -73,11 +96,19 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
 
   async function older(first: Comment): Promise<void> {
     const mine = ++reads.current;
+    told.current = [];
     try {
       const answer = await call<CommentList>('GET', `${path}?at=${first.at}&before=${first.id}`, undefined, userId);
       if (mine !== reads.current) return;
       setProblem('');
-      setFound((now) => now && { comments: [...answer.comments, ...now.comments], more: answer.more });
+      const since = told.current;
+      setFound((now) => {
+        if (!now) return now;
+        // Only once each, and only what is still there.
+        const shown = new Set(now.comments.map((c) => c.id));
+        const further = answer.comments.filter((c) => !shown.has(c.id));
+        return since.reduce(withNews, { comments: [...further, ...now.comments], more: answer.more });
+      });
       // Its button may be gone, and the older ones start here.
       heading.current?.focus();
     } catch (err) {
@@ -127,7 +158,7 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
       setFound((now) => now && { ...now, comments: now.comments.filter((c) => c.id !== id) });
       if (stayed) focusOn(next?.id);
       // The card says how many there are.
-      await store.load();
+      await store.refresh();
     } catch (err) {
       setFailed({ id, text: messageOf(err) });
       refused(err);
@@ -225,9 +256,9 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
             const made = await call<Comment>('POST', path, { id, text }, userId);
             // An answer that is still on its way may be from before it.
             if (!loaded.current) void load();
-            setFound((now) => now && { ...now, comments: [...now.comments.filter((c) => c.id !== made.id), made] });
+            setFound((now) => now && putComment(now, made));
             // The card says how many there are.
-            void store.load();
+            void store.refresh();
           }}
         />
       )}

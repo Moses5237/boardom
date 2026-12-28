@@ -7,7 +7,6 @@ import type {
   CardChange,
   CardMove,
   CreateRequest,
-  Label,
   List,
   Moved,
   Place,
@@ -19,6 +18,7 @@ import { access, boardOf, placeIn, roleOn } from '../boards.ts';
 import { tx } from '../db.ts';
 import { Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
+import { readCards, readHead, readLists } from '../views.ts';
 import {
   byId,
   countersOn,
@@ -39,29 +39,8 @@ import type { ById } from './common.ts';
 const status = { type: 'string', enum: ['waiting', 'working', 'done'] satisfies Status[] };
 const due = { type: ['string', 'null'], format: 'date', maxLength: 10 };
 
-interface CardRow extends Omit<Card, 'labels' | 'assignees'> {
-  listId: string;
-  labels: string;
-  assignees: string;
-}
-
-const CARDS = `SELECT c.list_id AS listId, c.id, c.title, c.status, c.due,
-    (SELECT json_group_array(label_id) FROM card_labels WHERE card_id = c.id) AS labels,
-    (SELECT json_group_array(user_id) FROM card_assignees WHERE card_id = c.id) AS assignees,
-    (SELECT count(*) FROM comments WHERE card_id = c.id) AS comments,
-    (SELECT count(*) FROM checklist_items WHERE card_id = c.id AND done = 1) AS itemsDone,
-    (SELECT count(*) FROM checklist_items WHERE card_id = c.id) AS items
-  FROM cards c`;
-
-/** A card without the list it was read with. */
-function alone(row: Card & { listId?: string }): Card {
-  const card = { ...row };
-  delete card.listId;
-  return card;
-}
-
 export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
-  const { db } = ctx;
+  const { db, live } = ctx;
   const { count, limitCreates } = countersOn(ctx);
 
   app.get('/api/boards', (req): BoardList => {
@@ -98,41 +77,32 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.get<ById>('/api/boards/:id', byId, (req): Board => {
     const { boardId, role } = access(ctx, req, 'board', req.params.id, 'viewer');
-    const board = db.prepare('SELECT id, title FROM boards WHERE id = ?').get(boardId) as { id: string; title: string };
-    const lists = db.prepare('SELECT id, title FROM lists WHERE board_id = ? ORDER BY position, id').all(boardId);
-    const cards = readCards('JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?', boardId);
     const inList = new Map<string, Card[]>();
-    for (const { listId, ...card } of cards) {
+    for (const { listId, card } of readCards(db, 'JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?', boardId)) {
       const found = inList.get(listId);
       if (found) found.push(card);
       else inList.set(listId, [card]);
     }
-    const members = db.prepare(
-      `SELECT u.id, u.name FROM board_members m JOIN users u ON u.id = m.user_id
-       WHERE m.board_id = ? ORDER BY u.name COLLATE NOCASE, u.id`,
-    );
-    const labels = db.prepare('SELECT id, name, colour FROM labels WHERE board_id = ? ORDER BY created_at, id');
     return {
-      ...board,
+      id: boardId,
+      ...readHead(db, boardId),
       role,
-      members: members.all(boardId) as unknown as Board['members'],
-      labels: labels.all(boardId) as unknown as Label[],
-      lists: (lists as unknown as { id: string; title: string }[]).map((l) => ({
-        ...l,
-        cards: inList.get(l.id) ?? [],
-      })),
+      lists: readLists(db, boardId).map((l) => ({ ...l, cards: inList.get(l.id) ?? [] })),
+      seq: live.seqOf(boardId),
     };
   });
 
   app.patch<ById & { Body: RenameRequest }>('/api/boards/:id', rename, (req, reply) => {
     const { boardId } = access(ctx, req, 'board', req.params.id, 'owner');
     db.prepare('UPDATE boards SET title = ? WHERE id = ?').run(readTitle(req.body.title), boardId);
+    live.tell(reply, boardId, 'head');
     return done(reply);
   });
 
   app.delete<ById>('/api/boards/:id', byId, (req, reply) => {
     const { boardId } = access(ctx, req, 'board', req.params.id, 'owner');
     db.prepare('DELETE FROM boards WHERE id = ?').run(boardId);
+    live.tell(reply, boardId, 'head');
     return done(reply);
   });
 
@@ -143,11 +113,11 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId } = access(ctx, req, 'board', req.params.id, 'editor');
       const { id } = req.body;
       const wanted = readTitle(req.body.title);
-      return tx(db, () => {
+      const made = tx(db, () => {
         const at = boardOf(db, 'list', id);
         if (at !== null) {
           if (at !== boardId) throw taken();
-          return readList(id);
+          return null;
         }
         if (count('SELECT count(*) AS n FROM lists WHERE board_id = ?', boardId) >= LIMITS.lists) {
           throw full('A board', LIMITS.lists, 'lists');
@@ -160,47 +130,48 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
           wanted,
           position,
         );
-        reply.code(201);
         return { id, title: wanted, cards: [] };
       });
+      if (!made) return readList(id);
+      live.tell(reply, boardId, 'lists');
+      reply.code(201);
+      return made;
     },
   );
 
-  function readCards(which: string, id: string): (Card & { listId: string })[] {
-    const rows = db.prepare(`${CARDS} ${which} ORDER BY c.position, c.id`).all(id) as unknown as CardRow[];
-    return rows.map((row) => ({
-      ...row,
-      labels: JSON.parse(row.labels) as string[],
-      assignees: JSON.parse(row.assignees) as string[],
-    }));
-  }
-
   function readList(id: string): List {
     const list = db.prepare('SELECT id, title FROM lists WHERE id = ?').get(id) as { id: string; title: string };
-    const cards = readCards('WHERE c.list_id = ?', id).map(alone);
-    return { ...list, cards };
+    return { ...list, cards: readCards(db, 'WHERE c.list_id = ?', id).map(({ card }) => card) };
   }
 
   app.patch<ById & { Body: RenameRequest }>('/api/lists/:id', rename, (req, reply) => {
-    access(ctx, req, 'list', req.params.id, 'editor');
+    const { boardId } = access(ctx, req, 'list', req.params.id, 'editor');
     db.prepare('UPDATE lists SET title = ? WHERE id = ?').run(readTitle(req.body.title), req.params.id);
+    live.tell(reply, boardId, 'lists');
     return done(reply);
   });
 
   app.delete<ById>('/api/lists/:id', byId, (req, reply) => {
-    access(ctx, req, 'list', req.params.id, 'editor');
+    const { boardId } = access(ctx, req, 'list', req.params.id, 'editor');
     db.prepare('DELETE FROM lists WHERE id = ?').run(req.params.id);
+    live.tell(reply, boardId, 'lists');
     return done(reply);
   });
 
-  app.post<ById & { Body: Place }>('/api/lists/:id/move', { schema: { params, body: object(place) } }, (req): Moved => {
-    const { boardId } = access(ctx, req, 'list', req.params.id, 'editor');
-    return tx(db, () => {
-      const { position, after } = placeIn(db, 'lists', boardId, req.params.id, req.body);
-      db.prepare('UPDATE lists SET position = ? WHERE id = ?').run(position, req.params.id);
-      return { after };
-    });
-  });
+  app.post<ById & { Body: Place }>(
+    '/api/lists/:id/move',
+    { schema: { params, body: object(place) } },
+    (req, reply): Moved => {
+      const { boardId } = access(ctx, req, 'list', req.params.id, 'editor');
+      const moved = tx(db, () => {
+        const { position, after } = placeIn(db, 'lists', boardId, req.params.id, req.body);
+        db.prepare('UPDATE lists SET position = ? WHERE id = ?').run(position, req.params.id);
+        return { after };
+      });
+      live.tell(reply, boardId, 'lists');
+      return moved;
+    },
+  );
 
   app.post<ById & { Body: CreateRequest }>(
     '/api/lists/:id/cards',
@@ -210,13 +181,11 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId, userId } = access(ctx, req, 'list', listId, 'editor');
       const { id } = req.body;
       const wanted = readTitle(req.body.title);
-      return tx(db, () => {
+      const isNew = tx(db, () => {
         const at = boardOf(db, 'card', id);
         if (at !== null) {
           if (at !== boardId) throw taken();
-          const [old] = readCards('WHERE c.id = ?', id);
-          if (!old) throw taken();
-          return alone(old);
+          return false;
         }
         const onBoard = 'SELECT count(*) AS n FROM cards c JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?';
         if (count(onBoard, boardId) >= LIMITS.boardCards) throw full('A board', LIMITS.boardCards, 'cards');
@@ -230,19 +199,15 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
           position,
           ctx.now(),
         );
-        reply.code(201);
-        return {
-          id,
-          title: wanted,
-          status: 'waiting',
-          due: null,
-          labels: [],
-          assignees: [],
-          comments: 0,
-          itemsDone: 0,
-          items: 0,
-        };
+        return true;
       });
+      if (isNew) {
+        live.tell(reply, boardId, { card: id });
+        reply.code(201);
+      }
+      const [found] = readCards(db, 'WHERE c.id = ?', id);
+      if (!found) throw taken();
+      return found.card;
     },
   );
 
@@ -256,7 +221,7 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
     '/api/cards/:id',
     { schema: { params, body: object({ title, status, due }, []) } },
     (req, reply) => {
-      access(ctx, req, 'card', req.params.id, 'editor');
+      const { boardId } = access(ctx, req, 'card', req.params.id, 'editor');
       const wanted = req.body.title === undefined ? null : readTitle(req.body.title);
       const { status: newStatus = null, due: newDue } = req.body;
       db.prepare(
@@ -269,32 +234,36 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
         due: newDue ?? null,
         id: req.params.id,
       });
+      live.tell(reply, boardId, { card: req.params.id });
       return done(reply);
     },
   );
 
   app.delete<ById>('/api/cards/:id', byId, (req, reply) => {
-    access(ctx, req, 'card', req.params.id, 'editor');
+    const { boardId } = access(ctx, req, 'card', req.params.id, 'editor');
     db.prepare('DELETE FROM cards WHERE id = ?').run(req.params.id);
+    live.tell(reply, boardId, { cardGone: req.params.id });
     return done(reply);
   });
 
   app.post<ById & { Body: CardMove }>(
     '/api/cards/:id/move',
     { schema: { params, body: object({ listId: uuid, ...place }) } },
-    (req): Moved => {
+    (req, reply): Moved => {
       const { id } = req.params;
       const { boardId } = access(ctx, req, 'card', id, 'editor');
       const { listId } = req.body;
       // Only within its board: moving to another would need a role there as well.
       if (boardOf(db, 'list', listId) !== boardId) throw new Refusal(404, 'list_gone', 'That list was deleted');
-      return tx(db, () => {
+      const moved = tx(db, () => {
         const { list_id: from } = db.prepare('SELECT list_id FROM cards WHERE id = ?').get(id) as { list_id: string };
         if (from !== listId) refuseFullList(listId);
         const { position, after } = placeIn(db, 'cards', listId, id, req.body);
         db.prepare('UPDATE cards SET list_id = ?, position = ? WHERE id = ?').run(listId, position, id);
         return { after };
       });
+      live.tell(reply, boardId, { card: id });
+      return moved;
     },
   );
 }

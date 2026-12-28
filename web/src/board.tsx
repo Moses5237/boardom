@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Label, Named } from '../../shared/src/api.ts';
 import { useActions } from './board-actions.ts';
 import type { Actions, News } from './board-actions.ts';
@@ -12,11 +12,12 @@ import { CardFacts, Faces } from './card-facts.tsx';
 import { useCardDrops, useDraggableCard, useDroppableList } from './drag.ts';
 import type { Drop } from './drag.ts';
 import { LeftDraft } from './description.tsx';
-import { draftsOn, dropDraftsOn, warnAbout } from './drafts.ts';
-import { ConfirmDialog } from './dialog.tsx';
+import { draftsOn, draftsOnCard, dropDraftsOn, warnAbout } from './drafts.ts';
+import { ConfirmDialog, Dialog } from './dialog.tsx';
 import { Link, Page } from './form.tsx';
 import { Icon } from './icons.tsx';
 import { LabelsDialog } from './labels.tsx';
+import { useLive } from './live-link.ts';
 import { Loading } from './loading.tsx';
 import { MembersDialog } from './members.tsx';
 import { Menu } from './menu.tsx';
@@ -44,6 +45,41 @@ function useFocusAfterDrawing(): (key: string) => void {
   }, []);
 }
 
+/** Someone else may move the card that has the focus to another list, or delete it: the focus goes with it, or
+ *  to the heading. */
+function useKeepFocus(): void {
+  // Read while the old board is still on the page.
+  const held = document.activeElement?.closest<HTMLElement>('[data-card]')?.dataset['card'];
+  useLayoutEffect(() => {
+    if (!held || document.activeElement !== document.body) return;
+    const card = document.querySelector<HTMLElement>(`[data-focus="card:${held}"]`);
+    (card ?? document.querySelector('h1'))?.focus({ preventScroll: true });
+  });
+}
+
+/** A short break is nothing to worry anyone with. */
+const BREAK_MS = 10_000;
+
+function LiveNote() {
+  const live = useLive();
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (live) return undefined;
+    const timer = setTimeout(() => {
+      setLate(true);
+    }, BREAK_MS);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [live]);
+  return (
+    <p role="status" className="hint">
+      {late && strings.notLive}
+    </p>
+  );
+}
+
 interface BoardPageProps {
   id: string;
   /** The card that a notification led to. */
@@ -66,6 +102,7 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
   const [members, setMembers] = useState(false);
   const focus = useFocusAfterDrawing();
   const actions = useActions(store, id, setNews, focus);
+  useKeepFocus();
 
   const { named, load } = mine;
   const title = board?.title;
@@ -96,6 +133,28 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
       setLooked(cardId);
     });
   }, [cardId, store, focus]);
+
+  /** The title of the open card, for when someone deletes it. */
+  const shown = useRef({ id: '', title: '' });
+  const openTitle = board && openCard !== null ? findCard(board, openCard)?.card.title : undefined;
+  useEffect(() => {
+    if (openCard !== null && openTitle !== undefined) shown.current = { id: openCard, title: openTitle };
+  }, [openCard, openTitle]);
+
+  // Deleted here: its window goes with it, and in Firefox before it can say that it closed.
+  const deletedHere =
+    board !== null &&
+    openCard !== null &&
+    openTitle === undefined &&
+    shown.current.id === openCard &&
+    store.has(openCard);
+  useEffect(() => {
+    if (!deletedHere) return;
+    setOpenCard(null);
+    if (cardId === null) return;
+    led.current = null;
+    go(`/b/${id}`, 'replace');
+  }, [deletedHere, cardId, id]);
 
   const { moveCard } = actions;
   useCardDrops(
@@ -151,6 +210,15 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
   const undoable = !news?.undo || findCard(board, news.undo.cardId) !== null;
   const cards = board.lists.flatMap((l) => l.cards);
   const [done, total] = [cards.filter((c) => c.status === 'done').length, cards.length];
+  const closeCard = (cardKey: string) => {
+    setOpenCard(null);
+    if (cardId === null) return;
+    // Not Back: the focus is moved here.
+    led.current = null;
+    // Nothing was pressed here to go back to.
+    focus(cardKey);
+    go(`/b/${id}`, 'replace');
+  };
   const above = (
     <p className="crumbs">
       <Link to="/">{strings.boards}</Link> <span aria-hidden="true">/</span> <i className={`swatch ${tintOf(id)}`} />{' '}
@@ -235,6 +303,7 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
           {strings.cardGone}
         </p>
       )}
+      {!problem && <LiveNote />}
       {board.lists.length === 0 && <p className="empty">{strings.noLists}</p>}
       <div className="lists">
         {board.lists.map((list, index) => (
@@ -271,15 +340,28 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
           {...{ board, store, problem, actions, canEdit, toMove }}
           {...open}
           onClose={() => {
-            setOpenCard(null);
-            if (cardId === null) return;
-            // Not Back: the focus is moved here.
-            led.current = null;
-            // Nothing was pressed here to go back to.
-            focus(`card:${open.card.id}`);
-            go(`/b/${id}`, 'replace');
+            closeCard(`card:${open.card.id}`);
           }}
         />
+      )}
+      {/* Someone else did that. While this person's own is being saved, the store still has it. */}
+      {openCard !== null && !open && shown.current.id === openCard && !store.has(openCard) && (
+        <Dialog
+          title={shown.current.title}
+          onClose={() => {
+            focus('heading');
+            closeCard('heading');
+          }}
+        >
+          {() => (
+            <>
+              <p role="alert">{strings.cardDeleted}</p>
+              {draftsOnCard(userId, id, openCard).map((key) => (
+                <LeftDraft key={key} store={store} cardId={key} />
+              ))}
+            </>
+          )}
+        </Dialog>
       )}
       {asking && (
         <ConfirmDialog
@@ -295,7 +377,7 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
       )}
       {members && (
         <MembersDialog
-          {...{ boardId: id, userId, role: board.role }}
+          {...{ boardId: id, userId, role: board.role, members: board.members }}
           hasDrafts={draftsOn(userId, id).length > 0}
           onStale={() => void store.load()}
           onLeave={async () => {

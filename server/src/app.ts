@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import fastifyStatic from '@fastify/static';
+import fastifyWebsocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiError, Health, Site } from '../../shared/src/api.ts';
@@ -11,6 +12,8 @@ import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { fail, Refusal } from './http.ts';
 import type { Ctx } from './http.ts';
+import { network } from './limits.ts';
+import { liveOn, MAX_MESSAGE } from './live.ts';
 import { smtpMailer } from './mail.ts';
 import type { Mailer } from './mail.ts';
 import type { Mail } from './mails.ts';
@@ -25,14 +28,19 @@ const BODY_LIMIT = 64 * 1024;
 /** Below this SQLite's next checkpoint or backup may fail, so health says so while writes still work. */
 const MIN_FREE_BYTES = 200 * 1024 * 1024;
 
-const CSP = [
-  "default-src 'self'",
-  "img-src 'self' data:",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join('; ');
+const LIVE = '/api/live';
+
+const cspFor = (origin: string) =>
+  [
+    "default-src 'self'",
+    // Older Safaris don't count a WebSocket to the same address as 'self'.
+    `connect-src 'self' ${origin.replace(/^http/, 'ws')}`,
+    "img-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
 
 /** A request must have arrived whole within this. Fastify's own default is no limit. */
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -59,7 +67,7 @@ async function diskFree(dir: string): Promise<number> {
 
 function securityHeaders(config: Config): Record<string, string> {
   return {
-    'content-security-policy': CSP,
+    'content-security-policy': cspFor(config.origin),
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'cross-origin-opener-policy': 'same-origin',
@@ -183,10 +191,16 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!req.headers.host) return fail(reply, 400, BAD_REQUEST.error, BAD_REQUEST.message);
     // Browsers send Origin with every change, and a page can't forge it.
     const changes = req.method !== 'GET' && req.method !== 'HEAD';
-    if (changes && req.headers.origin !== config.origin) {
+    const isLive = req.routeOptions.url === LIVE;
+    if ((changes || isLive) && req.headers.origin !== config.origin) {
       return fail(reply, 403, 'bad_origin', 'This request did not come from Boardom');
     }
     return undefined;
+  });
+  // Node keeps the connection of a request for a WebSocket open for us, also when the answer was no.
+  app.addHook('onResponse', (req, _reply, next) => {
+    if (req.headers.upgrade) req.raw.socket.destroy();
+    next();
   });
   app.setErrorHandler(onError);
 
@@ -213,12 +227,14 @@ export function buildApp(options: AppOptions): FastifyInstance {
     else app.log.info({ to: `${to.slice(0, 1)}…`, ...mail }, 'mail is not set up: not sent');
     return Promise.resolve();
   }
+  const live = liveOn({ db, secret: config.secret, now, log: app.log });
   const sending = new Set<Promise<void>>();
   const ctx: Ctx = {
     config,
     db,
     now,
     hash,
+    live,
     mail(to, mail) {
       const sent = mailer(to, mail)
         .catch((err: unknown) => {
@@ -236,6 +252,29 @@ export function buildApp(options: AppOptions): FastifyInstance {
   cardRoutes(app, ctx);
   memberRoutes(app, ctx);
   commentRoutes(app, ctx);
+  app.register(fastifyWebsocket, {
+    options: { maxPayload: MAX_MESSAGE },
+    // A browser that vanished, or sent too much.
+    errorHandler: (err, socket) => {
+      app.log.info({ code: (err as NodeJS.ErrnoException).code }, 'live: a connection broke');
+      socket.terminate();
+    },
+    preClose(this: FastifyInstance, stopped: () => void) {
+      live.close(this.websocketServer.clients);
+      stopped();
+    },
+  });
+  app.register((scope, _options, ready) => {
+    scope.route({
+      method: 'GET',
+      url: LIVE,
+      handler: (_req, reply) => fail(reply, 404, 'not_found', 'Not found'),
+      wsHandler: (socket, req) => {
+        live.connect(socket, network(req.ip));
+      },
+    });
+    ready();
+  });
 
   const hasWeb = hasWebBuild(config);
   if (!hasWeb) app.log.warn('no web build: only the API is served');

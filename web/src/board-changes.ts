@@ -1,5 +1,6 @@
 import type * as api from '../../shared/src/api.ts';
 import type { CardDetails, ChecklistItem, Description, Label, Place } from '../../shared/src/api.ts';
+import type { BoardNews } from '../../shared/src/live.ts';
 
 /** A card, with its details once it has been opened. */
 export type Card = api.Card & { details?: CardDetails };
@@ -123,4 +124,33 @@ export function moveList(board: Board, id: string, place: Place): Board {
 export function placeAt(items: Item[], id: string, index: number): Place {
   const others = items.filter((item) => item.id !== id);
   return { prev: others[index - 1]?.id ?? null, next: others[index]?.id ?? null };
+}
+
+/** What someone changed, as the server tells it: how the thing is now. */
+export function applyNews(board: Board, news: BoardNews): Board {
+  if (news.kind === 'cardGone') return removeCard(board, news.id);
+  if (news.kind === 'lists') {
+    const cardsOf = new Map(board.lists.map((l) => [l.id, l.cards]));
+    return { ...board, lists: news.lists.map((l) => ({ ...l, cards: cardsOf.get(l.id) ?? [] })) };
+  }
+  if (news.kind === 'head') {
+    const { title, role, members, labels } = news;
+    const [people, colours] = [new Set(members.map((m) => m.id)), new Set(labels.map((l) => l.id))];
+    // What is gone from the board is gone from its cards.
+    const cards = mapCards(board, (c) => ({
+      ...c,
+      labels: c.labels.filter((l) => colours.has(l)),
+      assignees: c.assignees.filter((a) => people.has(a)),
+    }));
+    return { ...cards, title, role, members, labels };
+  }
+  const { card, listId, after } = news;
+  const old = findCard(board, card.id)?.card;
+  // Its details are read again when it is open; old ones must not be shown when it is opened later.
+  const whole = old?.details && !news.details ? { ...card, details: old.details } : card;
+  return mapLists(removeCard(board, card.id), (l) => {
+    if (l.id !== listId) return l;
+    const at = l.cards.findIndex((c) => c.id === after) + 1;
+    return { ...l, cards: l.cards.toSpliced(after === null || at > 0 ? at : l.cards.length, 0, whole) };
+  });
 }

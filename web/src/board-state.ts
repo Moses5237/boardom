@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { call, currentSession, watchSession } from './api.ts';
 import { BoardStore } from './board-store.ts';
+import { link } from './live-link.ts';
 import { cardOf, draftsOn, dropAllDrafts, keepDraft, warnAbout } from './drafts.ts';
 
 // The boards that are open or still have something to save.
@@ -50,10 +51,13 @@ export function forgetBoard(id: string): void {
 function storeOf(id: string, userId: string): BoardStore {
   let store = stores.get(id);
   if (!store) {
-    store = new BoardStore(
+    const made: BoardStore = new BoardStore(
       id,
       userId,
-      (method, path, body) => call(method, path, body, userId),
+      (method, path, body) =>
+        call(method, path, body, userId, (seq) => {
+          made.answeredWith(seq);
+        }),
       (board) => {
         warnAbout(id, true);
         // What was typed for a card that is gone can't be reached any more. When the whole board is gone,
@@ -62,16 +66,29 @@ function storeOf(id: string, userId: string): BoardStore {
         for (const key of draftsOn(userId, id)) if (!cards.has(cardOf(key))) keepDraft(userId, id, key, null);
       },
     );
+    store = made;
     stores.set(id, store);
   }
   return store;
 }
+
+/** How often it looks for changes by others when they can't arrive by themselves. */
+const EVERY_MS = 60_000;
 
 export function useBoard(id: string, userId: string): BoardStore {
   const store = storeOf(id, userId);
   useSyncExternalStore(store.watch, () => store.state);
   useEffect(() => {
     void store.retry();
-  }, [store]);
+    const unfollow = link.follow(id, store);
+    const timer = setInterval(() => {
+      if (!link.live && document.visibilityState === 'visible') store.poll();
+    }, EVERY_MS);
+    return () => {
+      unfollow();
+      store.lost();
+      clearInterval(timer);
+    };
+  }, [store, id]);
   return store;
 }

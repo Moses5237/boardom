@@ -9,6 +9,7 @@ import { currentSession, openSession, watchSession } from './api.ts';
 import { CallError } from './call-error.ts';
 import { Link, Page } from './form.tsx';
 import { go, usePath } from './navigation.ts';
+import { link } from './live-link.ts';
 import { Privacy } from './privacy.tsx';
 import { Loading } from './loading.tsx';
 import { Forgot, Login, Signup } from './signed-out.tsx';
@@ -92,6 +93,12 @@ export function App() {
 
 function SignedIn({ path, user }: { path: string; user: User }) {
   const mine = useBoardList(path);
+  useEffect(() => {
+    link.start();
+    return () => {
+      link.stop();
+    };
+  }, []);
   return (
     <div className="shell">
       <SidePanel {...{ path, user }} boards={mine.boards ?? []} />

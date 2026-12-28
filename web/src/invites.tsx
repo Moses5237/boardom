@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardSummary, InviteList } from '../../shared/src/api.ts';
 import { call } from './api.ts';
 import { CallError } from './call-error.ts';
+import { link } from './live-link.ts';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';
 
@@ -18,7 +19,11 @@ export function Invites({ onAnswered }: { onAnswered: () => void }) {
   }, []);
   useEffect(() => {
     // The boards below say it when nothing can be read.
-    load().catch(() => undefined);
+    const look = () => {
+      load().catch(() => undefined);
+    };
+    look();
+    return link.onPerson(look);
   }, [load]);
 
   async function answer(act: () => Promise<unknown>): Promise<void> {

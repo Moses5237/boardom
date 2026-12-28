@@ -130,6 +130,7 @@ export const strings = {
   boardGone: 'Board not found',
   noLists: 'No lists yet',
   viewOnly: 'View only',
+  notLive: 'Changes by others show once a minute',
 
   members: 'Members',
   onBoard: 'On this board',
@@ -234,6 +235,7 @@ export const strings = {
   newNotices: (n: number) => `${n} new`,
   isNew: 'New',
   cardGone: 'Card not found',
+  cardDeleted: 'This card was deleted',
   noticeText: {
     joined: (by: string, about: string) => `${by} joined “${about}”`,
     declined: (_by: string, about: string) => `Your invite to “${about}” was declined`,

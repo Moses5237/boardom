@@ -56,7 +56,7 @@ interface UserRow {
 }
 
 export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
-  const { db, config } = ctx;
+  const { db, config, live } = ctx;
   const { secret } = config;
   /** Spent on an address without an account, so that takes as long as one with. */
   const nobody = ctx.hash(randomUUID());
@@ -185,12 +185,14 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/auth/logout', async (req, reply) => {
     const token = refreshCookie(req);
     if (token) endByRefresh(db, secret, token, ctx.now());
+    live.sweep();
     clearCookies(reply);
     return reply.code(204).send();
   });
 
   app.post('/api/auth/logout-all', async (req, reply) => {
     endSessions(db, signedIn(ctx, req).user.id, ctx.now());
+    live.sweep();
     clearCookies(reply);
     return reply.code(204).send();
   });
@@ -231,6 +233,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         return startSession(db, secret, { id: user.id, email: user.email, name: user.name }, now);
       });
       if (!issued) throw badCode();
+      live.sweep();
       ctx.mail(issued.session.user.email, passwordChanged(config.origin));
       return signIn(reply, issued);
     },
@@ -272,6 +275,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         return true;
       });
       if (!changed) throw wrongPassword();
+      live.sweep();
       ctx.mail(user.email, passwordChanged(config.origin));
       return reply.code(204).send();
     },
@@ -281,7 +285,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { user, sessionId } = signedIn(ctx, req);
     limitNetwork(req);
     const row = await askPassword(user, sessionId, req.body.current);
-    tx(db, () => {
+    const boards = tx(db, () => {
       // Changed while this one was being checked.
       if (userByEmail(user.email)?.password_hash !== row.password_hash) throw wrongPassword();
       const others = 'SELECT 1 FROM board_members o WHERE o.board_id = m.board_id AND o.user_id <> m.user_id';
@@ -306,8 +310,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       for (const purpose of ['signup', 'reset'] as const) dropCodes(db, purpose, user.email);
       for (const kind of ['address', 'known'] as const) clearLoginWait(db, secret, { kind, id: user.email });
       db.prepare('DELETE FROM invites WHERE email = ?').run(user.email);
+      const theirs = db.prepare('SELECT board_id AS id FROM board_members WHERE user_id = ?').all(user.id);
       db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+      return theirs as { id: string }[];
     });
+    live.sweep();
+    for (const board of boards) live.tell(reply, board.id, 'head');
     clearCookies(reply);
     ctx.mail(user.email, accountDeleted);
     return reply.code(204).send();

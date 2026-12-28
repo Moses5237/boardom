@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardList, BoardSummary } from '../../shared/src/api.ts';
 import { call } from './api.ts';
 import { CallError } from './call-error.ts';
+import { link } from './live-link.ts';
 import { strings } from './strings.ts';
 
 export interface MyBoards {
@@ -33,6 +34,7 @@ export function useBoardList(path: string): MyBoards {
     );
   }, []);
   useEffect(load, [load, path]);
+  useEffect(() => link.onPerson(load), [load]);
 
   const named = useCallback((id: string, title: string) => {
     setBoards((now) => now && now.map((b) => (b.id === id && b.title !== title ? { ...b, title } : b)));

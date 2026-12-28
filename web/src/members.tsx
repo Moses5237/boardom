@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { InviteRequest, Member, Members, PendingInvite, Role, RoleChange } from '../../shared/src/api.ts';
+import type { InviteRequest, Member, Members, Named, PendingInvite, Role, RoleChange } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
 import { call } from './api.ts';
 import { CallError } from './call-error.ts';
@@ -15,6 +15,8 @@ interface MembersDialogProps {
   userId: string;
   /** What the board on the page still thinks this person's role is. */
   role: Role;
+  /** A new one each time the people or roles on the board may have changed. */
+  members: Named[];
   hasDrafts: boolean;
   /** The person's role is another one now, or they are off the board: it has to be read again. */
   onStale: () => void;
@@ -33,7 +35,7 @@ const evenIfGone = (sent: Promise<unknown>) =>
   });
 
 export function MembersDialog(props: MembersDialogProps) {
-  const { boardId, userId, role, hasDrafts, onStale, onLeave, onLeft, onClose } = props;
+  const { boardId, userId, role, members, hasDrafts, onStale, onLeave, onLeft, onClose } = props;
   const [found, setFound] = useState<Members | null>(null);
   const [problem, setProblem] = useState('');
   const [note, setNote] = useState('');
@@ -77,6 +79,13 @@ export function MembersDialog(props: MembersDialogProps) {
     [load],
   );
   useEffect(() => void attempt(), [attempt]);
+  const before = useRef(members);
+  useEffect(() => {
+    if (before.current === members) return;
+    before.current = members;
+    // Quietly, after what is being done here. What failed is said by the next thing they do.
+    last.current = last.current.then(load).catch(() => undefined);
+  }, [members, load]);
 
   useEffect(() => {
     if (own && own !== role) onStale();

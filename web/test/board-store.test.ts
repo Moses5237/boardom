@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addCard, removeCard } from '../src/board-changes.ts';
+import type { BoardNews } from '../../shared/src/live.ts';
+import { addCard, changeCard, findCard, removeCard } from '../src/board-changes.ts';
 import type { Board } from '../src/board-changes.ts';
 import { BoardStore } from '../src/board-store.ts';
 import { CallError } from '../src/call-error.ts';
@@ -162,4 +163,111 @@ test('a read that was overtaken is done only when the newer one is', async () =>
   await (await next('GET boards/board')).answer(aBoard());
   await first;
   assert.deepEqual(show(), look(aBoard()));
+});
+
+const byBob = (id: string, listId = 'todo', after: string | null = null): BoardNews => ({
+  kind: 'card',
+  card: { ...aCard(id), title: 'by bob' },
+  listId,
+  after,
+});
+
+test('what others change shows at once, under what is still to be saved here', async () => {
+  const { store, next, open, add, show } = setUp();
+  await open();
+  void add('one');
+  store.news(byBob('b', 'done'), 2);
+  store.news({ kind: 'cardGone', id: 'c' }, 3);
+  assert.equal(show(), 'todo: a one | done: b');
+  await (await next('POST one')).answer();
+  assert.equal(show(), 'todo: a one | done: b');
+});
+
+test('a change told before its answer comes is not done again over what came after it', async () => {
+  const { store, next, open } = setUp();
+  await open();
+  const title = () => store.state.board && findCard(store.state.board, 'a')?.card.title;
+  void store.change({
+    label: 'a',
+    apply: (b) => changeCard(b, 'a', { title: 'by ada' }),
+    send: (request) => request('PATCH', 'a'),
+  });
+  const mine = await next('PATCH a');
+  store.news({ kind: 'card', card: { ...aCard('a'), title: 'by ada' }, listId: 'todo', after: null }, 2);
+  store.news(byBob('a'), 3);
+  assert.equal(title(), 'by ada', 'what is not answered yet stays on top');
+  store.answeredWith(2);
+  await mine.answer();
+  assert.equal(title(), 'by bob');
+});
+
+test('what is told while the board is being read is not lost, nor done over something newer', async () => {
+  const { store, next, open, show } = setUp();
+  await open();
+  void store.load();
+  const reading = await next('GET boards/board');
+  store.news({ kind: 'cardGone', id: 'a' }, 2);
+  store.news({ kind: 'cardGone', id: 'b' }, 3);
+  // Read after the first, before the second; since then `a` was put back in some other way.
+  await reading.answer({ ...aBoard(), seq: 2 });
+  assert.equal(show(), 'todo: a c | done:');
+});
+
+test('once it is live, a board is read again only if it missed something', async () => {
+  const { store, asked, next, open, settle } = setUp();
+  await open();
+  store.ready(1);
+  await settle();
+  assert.equal(asked.length, 0);
+  store.lost();
+  store.ready(5);
+  await (await next('GET boards/board')).answer({ ...aBoard(), seq: 5 });
+  assert.equal(asked.length, 0);
+});
+
+test('a board read before it was live is read again if that was too early', async () => {
+  const { store, asked, next } = setUp();
+  void store.load();
+  const early = await next('GET boards/board');
+  store.ready(4);
+  await early.answer({ ...aBoard(), seq: 3 });
+  await (await next('GET boards/board')).answer({ ...aBoard(), seq: 4 });
+  assert.deepEqual([asked.length, store.state.board?.seq], [0, 4]);
+});
+
+test('being live again sends what was waiting', async () => {
+  const { store, next, open, add } = setUp();
+  await open();
+  const one = add('one');
+  await (await next('POST one')).refuse('offline');
+  store.ready(1);
+  await (await next('POST one')).answer();
+  assert.equal(await one, true);
+});
+
+test('what is on the open card is read again when someone changes it, and the newest read wins', async () => {
+  const { store, asked, next, open, settle } = setUp();
+  await open();
+  void store.openCard('a');
+  const text = (description: string) => ({ description, revision: 1, checklist: [] });
+  await (await next('GET boards/board')).answer(aBoard());
+  await (await next('GET cards/a')).answer(text('old'));
+  const shown = () => store.state.board && findCard(store.state.board, 'a')?.card.details?.description;
+  /** As the server tells it. */
+  const plain = (id: string) => {
+    const card = aCard(id);
+    delete card.details;
+    return card;
+  };
+  const changed: BoardNews = { kind: 'card', card: plain('a'), listId: 'todo', after: null, details: true };
+  store.news(changed, 2);
+  const slow = await next('GET cards/a');
+  store.news(changed, 3);
+  await (await next('GET cards/a')).answer(text('newest'));
+  await slow.answer(text('older'));
+  assert.equal(shown(), 'newest');
+  store.news({ ...changed, card: plain('b') }, 4);
+  await settle();
+  assert.equal(asked.length, 0, 'only of the open card');
+  assert.equal(findCard(store.state.board ?? aBoard(), 'b')?.card.details, undefined, 'old ones are not kept');
 });

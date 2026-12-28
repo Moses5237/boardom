@@ -6,11 +6,12 @@ import { timeText } from './days.ts';
 import { Dialog } from './dialog.tsx';
 import { Link } from './form.tsx';
 import { Icon } from './icons.tsx';
+import { link } from './live-link.ts';
 import { strings } from './strings.ts';
 
 type Notices = NoticeList['notices'];
 
-/** How often it looks for new ones while the page is on screen. */
+/** How often it looks for new ones while the page is on screen, in case they are not told. */
 const EVERY_MS = 60_000;
 
 /** What others did that concerns this person. The number says how many are new. */
@@ -44,7 +45,9 @@ export function Bell({ path }: { path: string }) {
     look();
     const timer = setInterval(look, EVERY_MS);
     document.addEventListener('visibilitychange', look);
+    const forget = link.onPerson(look);
     return () => {
+      forget();
       clearInterval(timer);
       document.removeEventListener('visibilitychange', look);
     };

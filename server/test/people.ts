@@ -39,7 +39,8 @@ export function setUp(t: TestContext) {
     const id = randomUUID();
     db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, 0)').run(id, `${name}@example.org`, name, 'no hash');
     const user = { id, email: `${name}@example.org`, name };
-    const token = tx(db, () => startSession(db, config.secret, user, clock.now + 10 * HOUR)).session.accessToken;
+    const freshToken = (now: number) => tx(db, () => startSession(db, config.secret, user, now)).session;
+    const token = freshToken(clock.now + 10 * HOUR).accessToken;
     async function send<T = ApiError>(method: Method, url: string, body?: object): Promise<Reply<T>> {
       const res = await app.inject({
         method,
@@ -58,7 +59,7 @@ export function setUp(t: TestContext) {
     /** The board as text: "To do: a b | Done: c". */
     const look = async (boardId: string) =>
       (await board(boardId)).lists.map((l) => [`${l.title}:`, ...l.cards.map((c) => c.title)].join(' ')).join(' | ');
-    return { id, send, make, board, look };
+    return { id, token, freshToken, send, make, board, look };
   }
 
   const join = (boardId: string, userId: string, role: Role) =>
