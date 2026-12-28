@@ -13,6 +13,7 @@ Boards for a team: lists of cards, and every card says whether it is **Waiting**
 - **Card details:** description, due date, colored labels and a checklist.
 - **Teams.** Invite people by email as owner, editor or viewer.
 - **People, comments and notifications.** Put people on a card, talk about it there, and see what is new under the bell.
+- **Live.** What others change shows at once, without reloading.
 - **Nothing typed gets lost.** Changes show at once and are kept until the server has them, also when the connection drops.
 - **Light and dark**, on a computer or a phone.
 
@@ -34,7 +35,7 @@ from any device. [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) says what it defen
 
 ## Run it on your computer
 
-You need Node 24 or newer.
+You need Node 24.9 or newer.
 
 ```sh
 git clone https://github.com/Moses5237/boardom.git
@@ -100,7 +101,7 @@ server with another app.
 
 ## What is next
 
-Changes by others that show up without reloading, then the rest of [docs/FOLLOW-UPS.md](docs/FOLLOW-UPS.md).
+What is in [docs/FOLLOW-UPS.md](docs/FOLLOW-UPS.md).
 
 ## Contact
 
