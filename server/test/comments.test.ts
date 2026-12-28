@@ -208,3 +208,12 @@ test('a card holds so many people, and a board so much text in comments', async 
   assert.deepEqual([(await say(ada, 'x')).status, await change('x'.repeat(11))], [409, 409]);
   assert.deepEqual([await change('x'), (await say(ada, 'x'.repeat(9))).status], [204, 201]);
 });
+
+test('changing comments counts in the hourly limit; saving the same text again does not', async (t) => {
+  const { ada, say, db } = await shared(t);
+  const { id } = (await say(ada, 'one')).body;
+  db.prepare('UPDATE rate_limits SET count = 2000').run();
+  const change = async (text: string) => (await ada.send('PATCH', `comments/${id}`, { text })).status;
+  assert.deepEqual([await change('two'), await change('one')], [429, 204]);
+  assert.equal(db.prepare('SELECT text FROM comments WHERE id = ?').get(id)?.text, 'one');
+});

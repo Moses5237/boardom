@@ -85,6 +85,21 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
     }
   }
 
+  /** Only this one: whatever else changed on the page meanwhile stays. */
+  async function readAgain({ id, at, text }: Comment): Promise<void> {
+    try {
+      const { comments } = await call<CommentList>('GET', `${path}?at=${at + 1}`, undefined, userId);
+      const kept = comments.find((c) => c.id === id);
+      setFailed({ id: '', text: '' });
+      setFound(
+        (now) =>
+          now && { ...now, comments: now.comments.map((c) => (kept && c.id === id && c.text === text ? kept : c)) },
+      );
+    } catch (err) {
+      setFailed({ id, text: messageOf(err) });
+    }
+  }
+
   /** What was refused may mean that the board on the page is an old one. */
   function refused(err: unknown): void {
     if (err instanceof CallError && STALE.has(err.code)) void store.load();
@@ -156,6 +171,7 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
               canDelete={canEdit && (isOwner || c.by?.id === userId)}
               problem={failed.id === c.id ? failed.text : ''}
               onEdit={() => {
+                setFailed({ id: '', text: '' });
                 edit(c.id, true);
               }}
               onDelete={() => {
@@ -174,13 +190,15 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
                       (now) =>
                         now && {
                           ...now,
-                          comments: now.comments.map((o) => (o.id === c.id ? { ...o, text, edited: true } : o)),
+                          comments: now.comments.map((o) =>
+                            o.id === c.id ? { ...o, text, edited: o.edited || o.text !== text } : o,
+                          ),
                         },
                     );
                   }}
                   onDone={(stayed, unsure) => {
                     edit(c.id, false);
-                    if (unsure) void load();
+                    if (unsure) void readAgain(c);
                     if (stayed) focusOn(c.id);
                   }}
                 />
@@ -314,13 +332,13 @@ function CommentForm({ store, draftKey, text, submit, onSend, onDone, refused }:
     }
     setBusy(true);
     setProblem('');
-    const unsure = tried.current.id !== '';
-    if (!unsure || tried.current.text !== typed) tried.current = { id: crypto.randomUUID(), text: typed };
+    if (!tried.current.id || tried.current.text !== typed) tried.current = { id: crypto.randomUUID(), text: typed };
     const { id: sentId } = tried.current;
     // Kept with its id: the card or the tab may close before the answer comes.
     if (!isEdit) keepDraft(store.userId, store.id, draftKey, { text: typed, revision: 0, id: sentId });
     try {
-      if (!isEdit || unsure || typed !== text) await onSend(typed, sentId);
+      // Also when nothing seems changed: after a lost answer the server may have another text.
+      await onSend(typed, sentId);
       tried.current = { id: '', text: '' };
       // Unless they typed on while it was being sent.
       const now = box.current ? box.current.value : readDraft(store.userId, store.id, draftKey)?.text;

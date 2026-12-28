@@ -263,24 +263,43 @@ test('after a lost answer, a change back to the first text is sent too', async (
     await field(page, 'Edit comment').fill(text);
     await button(page, 'Save comment').click();
   };
-  await page.route('**/api/comments/*', async (route) => {
-    await route.fetch();
-    return route.abort();
-  });
-  await comments(page)
-    .getByRole('button', { name: /^Actions/ })
-    .click();
-  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  const edit = async () => {
+    await comments(page)
+      .getByRole('button', { name: /^Actions/ })
+      .click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+  };
+  const loseAnswers = () =>
+    page.route('**/api/comments/*', async (route) => {
+      await route.fetch();
+      return route.abort();
+    });
+  // Still no connection at Cancel: the page can't know, so Save sends what it shows.
+  await loseAnswers();
+  await page.route('**/comments?*', (route) => route.abort());
+  await edit();
   await change('second');
   await expect(comments(page).getByText('No connection')).toBeVisible();
-  // Cancel shows what the server has.
+  await button(page, 'Cancel').click();
+  await expect(comments(page).getByText('first')).toBeVisible();
+  await expect(comments(page).getByText('No connection')).toBeVisible();
+  await page.unrouteAll();
+  await edit();
+  await settled(page, () => button(page, 'Save comment').click(), '/api/comments/');
+  await expect(comments(page).getByText('No connection')).toHaveCount(0);
+  await openCard(bob, 'milk');
+  await expect(comments(bob).getByText('first')).toBeVisible();
+  await button(bob, 'Close').click();
+
+  await loseAnswers();
+  await edit();
+  await change('second');
+  await expect(comments(page).getByText('No connection')).toBeVisible();
+  // With a connection, Cancel shows what the server has.
   await button(page, 'Cancel').click();
   await expect(comments(page).getByText('second')).toBeVisible();
 
-  await comments(page)
-    .getByRole('button', { name: /^Actions/ })
-    .click();
-  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await edit();
   await change('third');
   await expect(comments(page).getByText('No connection')).toBeVisible();
   await page.unroute('**/api/comments/*');
