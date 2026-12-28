@@ -248,7 +248,7 @@ export interface Comment {
   by: Named | null;
 }
 
-/** GET /api/cards/:id/comments, oldest first: the newest 50, or the 50 before the one named by `?before=`. */
+/** GET /api/cards/:id/comments, oldest first: the newest 50, or the 50 before the one of `?at=` (its time) and `?before=` (its id). */
 export interface CommentList {
   comments: Comment[];
   /** Whether there are older ones. */

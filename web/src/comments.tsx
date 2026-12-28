@@ -7,6 +7,7 @@ import type { BoardStore } from './board-store.ts';
 import { CallError } from './call-error.ts';
 import { Face } from './card-facts.tsx';
 import { timeText } from './days.ts';
+import { LeftDraft } from './description.tsx';
 import { ConfirmDialog } from './dialog.tsx';
 import { draftsOnCard, keepDraft, readDraft } from './drafts.ts';
 import { Menu } from './menu.tsx';
@@ -29,16 +30,18 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
   const { userId, id: boardId } = store;
   const [found, setFound] = useState<CommentList | null>(null);
   const [problem, setProblem] = useState('');
-  /** One that was being changed when the card closed opens again. */
-  const [editing, setEditing] = useState(
-    () =>
-      draftsOnCard(userId, boardId, cardId)
-        .map((key) => key.split('/')[1])
-        .find((id) => id && id !== 'new') ?? null,
-  );
+  const changed = () =>
+    draftsOnCard(userId, boardId, cardId)
+      .map((key) => key.split('/')[1])
+      .filter((id): id is string => id !== undefined && id !== 'new');
+  /** Those that were being changed when the card closed open again. */
+  const [editing, setEditing] = useState<ReadonlySet<string>>(() => new Set(changed()));
+  const [failed, setFailed] = useState({ id: '', text: '' });
   const [asking, setAsking] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const reads = useRef(0);
+  const loaded = useRef(false);
   const path = `cards/${cardId}/comments`;
 
   const load = useCallback(async (): Promise<void> => {
@@ -46,6 +49,7 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
     try {
       const answer = await call<CommentList>('GET', path, undefined, userId);
       if (mine !== reads.current) return;
+      loaded.current = true;
       setFound(answer);
       setProblem('');
     } catch (err) {
@@ -54,10 +58,23 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
   }, [path, userId]);
   useEffect(() => void load(), [load]);
 
-  async function older(first: string): Promise<void> {
+  const lineOf = (id?: string) => list.current?.querySelector(`[data-comment="${id}"]`);
+
+  /** To the comment's menu, or the heading where there is none, once it is drawn. */
+  function focusOn(id?: string): void {
+    requestAnimationFrame(() => {
+      (lineOf(id)?.querySelector('button') ?? heading.current)?.focus();
+    });
+  }
+
+  function edit(id: string, yes: boolean): void {
+    setEditing((now) => new Set(yes ? [...now, id] : [...now].filter((o) => o !== id)));
+  }
+
+  async function older(first: Comment): Promise<void> {
     const mine = ++reads.current;
     try {
-      const answer = await call<CommentList>('GET', `${path}?before=${first}`, undefined, userId);
+      const answer = await call<CommentList>('GET', `${path}?at=${first.at}&before=${first.id}`, undefined, userId);
       if (mine !== reads.current) return;
       setProblem('');
       setFound((now) => now && { comments: [...answer.comments, ...now.comments], more: answer.more });
@@ -80,13 +97,17 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
         if (!(err instanceof CallError) || err.code !== 'not_found') throw err;
       });
       keepDraft(userId, boardId, `${cardId}/${id}`, null);
-      setProblem('');
+      setFailed({ id: '', text: '' });
+      const at = found?.comments.findIndex((c) => c.id === id) ?? -1;
+      const next = found?.comments[at + 1] ?? found?.comments[at - 1];
+      // Unless they went on elsewhere meanwhile.
+      const stayed = document.activeElement === document.body || lineOf(id)?.contains(document.activeElement);
       setFound((now) => now && { ...now, comments: now.comments.filter((c) => c.id !== id) });
-      heading.current?.focus();
+      if (stayed) focusOn(next?.id);
       // The card says how many there are.
       await store.load();
     } catch (err) {
-      setProblem(messageOf(err));
+      setFailed({ id, text: messageOf(err) });
       refused(err);
     }
   }
@@ -102,31 +123,46 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
       </p>
       {!found && !problem && <p role="status">{strings.loading}</p>}
       {!found && problem && (
-        <button type="button" className="outline" onClick={() => void load()}>
+        <button
+          type="button"
+          className="outline"
+          onClick={() => {
+            // The button goes once they are read.
+            heading.current?.focus();
+            void load();
+          }}
+        >
           {strings.tryAgain}
         </button>
       )}
       {found?.comments.length === 0 && <p className="hint">{strings.noComments}</p>}
       {found?.more && first && (
-        <button type="button" className="quiet" onClick={() => void older(first.id)}>
+        <button type="button" className="quiet" onClick={() => void older(first)}>
           {strings.older}
         </button>
       )}
-      <ul>
+      {/* Of comments that are gone, or further back than is shown. */}
+      {canEdit &&
+        found &&
+        changed()
+          .filter((id) => !found.comments.some((c) => c.id === id))
+          .map((id) => <LeftDraft key={id} store={store} cardId={`${cardId}/${id}`} />)}
+      <ul ref={list}>
         {found?.comments.map((c) => (
-          <li key={c.id}>
+          <li key={c.id} data-comment={c.id}>
             <OneComment
               comment={c}
               canChange={canEdit && c.by?.id === userId}
               canDelete={canEdit && (isOwner || c.by?.id === userId)}
+              problem={failed.id === c.id ? failed.text : ''}
               onEdit={() => {
-                setEditing(c.id);
+                edit(c.id, true);
               }}
               onDelete={() => {
                 setAsking(c.id);
               }}
             >
-              {editing === c.id && canEdit && (
+              {editing.has(c.id) && canEdit && (
                 <CommentForm
                   {...{ store, refused }}
                   draftKey={`${cardId}/${c.id}`}
@@ -142,9 +178,9 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
                         },
                     );
                   }}
-                  onDone={() => {
-                    setEditing(null);
-                    heading.current?.focus();
+                  onDone={(stayed) => {
+                    edit(c.id, false);
+                    if (stayed) focusOn(c.id);
                   }}
                 />
               )}
@@ -160,6 +196,8 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
           submit={strings.addComment}
           onSend={async (text, id) => {
             const made = await call<Comment>('POST', path, { id, text }, userId);
+            // An answer that is still on its way may be from before it.
+            if (!loaded.current) void load();
             setFound((now) => now && { ...now, comments: [...now.comments.filter((c) => c.id !== made.id), made] });
             // The card says how many there are.
             void store.load();
@@ -184,13 +222,15 @@ interface OneProps {
   comment: Comment;
   canChange: boolean;
   canDelete: boolean;
+  /** Why it could not be deleted. */
+  problem: string;
   onEdit: () => void;
   onDelete: () => void;
   /** The form, while it is being changed. */
   children: ReactNode;
 }
 
-function OneComment({ comment, canChange, canDelete, onEdit, onDelete, children }: OneProps) {
+function OneComment({ comment, canChange, canDelete, problem, onEdit, onDelete, children }: OneProps) {
   const { by, at, edited, text } = comment;
   const name = by?.name ?? strings.someone;
   const items: MenuItem[] = [];
@@ -211,6 +251,11 @@ function OneComment({ comment, canChange, canDelete, onEdit, onDelete, children 
         </div>
         {items.length > 0 && <Menu label={strings.commentMenu(name, timeText(at))} items={items} />}
       </div>
+      {problem && (
+        <p role="alert" className="problem">
+          {problem}
+        </p>
+      )}
       {children || <p className="text">{text}</p>}
     </>
   );
@@ -224,8 +269,8 @@ interface FormProps {
   submit: string;
   /** The id stays the same when the same text is sent again, so a lost answer makes no second comment. */
   onSend: (text: string, id: string) => Promise<void>;
-  /** For one that is being changed: ends that. */
-  onDone?: () => void;
+  /** For one that is being changed: ends that, and says whether the focus is still in the form. */
+  onDone?: (stayed: boolean) => void;
   refused: (err: unknown) => void;
 }
 
@@ -233,9 +278,11 @@ interface FormProps {
 function CommentForm({ store, draftKey, text, submit, onSend, onDone, refused }: FormProps) {
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
-  const tried = useRef({ id: '', text: '' });
-  const busy = useRef(false);
-  const [typed, setTyped] = useState(() => readDraft(store.userId, store.id, draftKey)?.text ?? text);
+  const form = useRef<HTMLFormElement>(null);
+  const [left] = useState(() => readDraft(store.userId, store.id, draftKey));
+  const tried = useRef({ id: left?.id ?? '', text: left?.text ?? '' });
+  const [busy, setBusy] = useState(false);
+  const [typed, setTyped] = useState(left?.text ?? text);
   const [problem, setProblem] = useState('');
   const isEdit = onDone !== undefined;
 
@@ -249,34 +296,38 @@ function CommentForm({ store, draftKey, text, submit, onSend, onDone, refused }:
   }
 
   async function send(): Promise<void> {
-    if (busy.current) return;
+    if (busy) return;
     box.current?.focus();
     if (!typed.trim()) {
       setProblem(strings.enterComment);
       return;
     }
-    busy.current = true;
+    setBusy(true);
     setProblem('');
-    if (tried.current.text !== typed) tried.current = { id: crypto.randomUUID(), text: typed };
+    if (!tried.current.id || tried.current.text !== typed) tried.current = { id: crypto.randomUUID(), text: typed };
+    const { id: sentId } = tried.current;
+    // Kept with its id: the card or the tab may close before the answer comes.
+    if (!isEdit) keepDraft(store.userId, store.id, draftKey, { text: typed, revision: 0, id: sentId });
     try {
-      await onSend(typed, tried.current.id);
+      if (!isEdit || typed !== text) await onSend(typed, sentId);
       tried.current = { id: '', text: '' };
       // Unless they typed on while it was being sent.
-      if (isEdit || box.current?.value === typed) {
-        keepDraft(store.userId, store.id, draftKey, null);
-        setTyped(text);
-      }
-      onDone?.();
+      const now = box.current ? box.current.value : readDraft(store.userId, store.id, draftKey)?.text;
+      if (now !== typed) return;
+      keepDraft(store.userId, store.id, draftKey, null);
+      if (!isEdit) setTyped('');
+      onDone?.(form.current?.contains(document.activeElement) ?? false);
     } catch (err) {
       setProblem(messageOf(err));
       refused(err);
     } finally {
-      busy.current = false;
+      setBusy(false);
     }
   }
 
   return (
     <form
+      ref={form}
       className={typed || isEdit ? 'comment-form open' : 'comment-form'}
       onSubmit={(e) => {
         e.preventDefault();
@@ -301,14 +352,16 @@ function CommentForm({ store, draftKey, text, submit, onSend, onDone, refused }:
       </p>
       {(typed || isEdit) && (
         <div className="row">
-          <button type="submit">{submit}</button>
+          <button type="submit" aria-disabled={busy}>
+            {submit}
+          </button>
           {onDone && (
             <button
               type="button"
               className="quiet"
               onClick={() => {
                 keep(text);
-                onDone();
+                onDone(true);
               }}
             >
               {strings.cancel}

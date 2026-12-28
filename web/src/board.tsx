@@ -79,14 +79,23 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
 
   /** The card in the address, once it was looked for. */
   const [looked, setLooked] = useState<string | null>(null);
+  const led = useRef<string | null>(null);
   useEffect(() => {
-    if (cardId === null) return;
+    const before = led.current;
+    led.current = cardId;
+    if (cardId === null) {
+      if (before === null) return;
+      // Back was pressed.
+      setOpenCard((now) => (now === before ? null : now));
+      focus(`card:${before}`);
+      return;
+    }
     setOpenCard(cardId);
     setToMove(false);
     void store.openCard(cardId).then(() => {
       setLooked(cardId);
     });
-  }, [cardId, store]);
+  }, [cardId, store, focus]);
 
   const { moveCard } = actions;
   useCardDrops(
@@ -265,7 +274,7 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
             setOpenCard(null);
             if (cardId === null) return;
             // Nothing was pressed here to go back to.
-            focus(`card:${cardId}`);
+            focus(`card:${open.card.id}`);
             go(`/b/${id}`, 'replace');
           }}
         />

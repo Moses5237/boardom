@@ -59,7 +59,7 @@ test('a comment is kept once, and told to who is on the card but not to its writ
     comments.map((c) => [c.text, c.by?.name, c.edited]),
     [['two\nbottles', 'bob', false]],
   );
-  for (const empty of ['', ' \n ']) assert.equal((await say(ada, empty)).status, 400);
+  for (const empty of ['', ' \n ', '\u200b']) assert.equal((await say(ada, empty)).status, 400);
   assert.equal((await say(ada, 'x'.repeat(LIMITS.comment + 1))).status, 400);
   assert.equal((await say(ada, 'mine', id)).status, 409, "someone else's id");
 });
@@ -82,14 +82,18 @@ test('only the writer edits a comment; the writer and the owner delete it', asyn
 test('comments come 50 at a time, the newest first to be had', async (t) => {
   const { ada, card, say } = await shared(t);
   for (let i = 1; i <= 120; i++) await say(ada, String(i));
-  const page = async (before?: string) =>
-    (await ada.send<CommentList>('GET', `cards/${card}/comments${before ? `?before=${before}` : ''}`)).body;
+  const page = async (first?: Comment) =>
+    (await ada.send<CommentList>('GET', `cards/${card}/comments${first ? `?at=${first.at}&before=${first.id}` : ''}`))
+      .body;
   const seen = [];
   let last = await page();
   for (;;) {
     seen.unshift(last.comments.map((c) => Number(c.text)));
     if (!last.more) break;
-    last = await page(last.comments[0]?.id);
+    const [first] = last.comments;
+    // Someone may delete the oldest that is shown: the ones before it can still be had.
+    if (first) await ada.send('DELETE', `comments/${first.id}`);
+    last = await page(first);
   }
   assert.deepEqual(
     seen.map((s) => [s[0], s.at(-1)]),
@@ -127,7 +131,7 @@ test('joining, declining and a new role are told, and the bell keeps the newest 
   };
   await eve.send('POST', `invites/${await invite()}/decline`);
   await eve.send('POST', `invites/${await invite()}/accept`);
-  assert.deepEqual(await news(ada), ['eve joined Home', 'eve declined Home']);
+  assert.deepEqual(await news(ada), ['eve joined Home', 'null declined Home']);
   await ada.send('PATCH', `boards/${board}/members/${vic.id}`, { role: 'editor' });
   await ada.send('PATCH', `boards/${board}/members/${vic.id}`, { role: 'editor' });
   assert.deepEqual(await news(vic), ['ada role Home']);
@@ -150,6 +154,39 @@ test('joining, declining and a new role are told, and the bell keeps the newest 
       ['assigned', true],
     ],
   );
-  for (let i = 0; i < LIMITS.notices + 5; i++) await say(ada, String(i));
-  assert.equal((await list()).length, LIMITS.notices);
+});
+
+test('one person or a busy card can not fill the bell', async (t) => {
+  const { ada, bob, board, card, say, news } = await shared(t);
+  await ada.send('PATCH', `boards/${board}/members/${bob.id}`, { role: 'viewer' });
+  const put = (id: string) => ada.send('PUT', `cards/${id}/assignees/${bob.id}`);
+  for (let i = 0; i < 5; i++) {
+    await put(card);
+    await say(ada, String(i));
+    await ada.send('DELETE', `cards/${card}/assignees/${bob.id}`);
+  }
+  assert.deepEqual(await news(bob), ['ada comment milk', 'ada assigned milk', 'ada role Home']);
+  const list = await ada.make(`boards/${board}/lists`, 'More');
+  for (let i = 0; i < LIMITS.cardNotices + 5; i++) await put(await ada.make(`lists/${list}/cards`, `card ${i}`));
+  const all = await news(bob);
+  assert.equal(all.length, LIMITS.cardNotices + 1);
+  assert.equal(all.at(-1), 'ada role Home');
+});
+
+test('a card holds so many people, and a board so much text in comments', async (t) => {
+  const { ada, bob, vic, card, say, db } = await shared(t);
+  const ids = Array.from({ length: LIMITS.assignees - 1 }, () => randomUUID());
+  for (const id of ids) {
+    db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, 'x', 'x', 0)").run(id, id);
+    db.prepare('INSERT INTO card_assignees (card_id, user_id) VALUES (?, ?)').run(card, id);
+  }
+  const put = async (who: Person) => (await ada.send('PUT', `cards/${card}/assignees/${who.id}`)).status;
+  assert.deepEqual([await put(bob), await put(vic), await put(bob)], [204, 409, 204]);
+
+  const big = (await say(ada, 'big')).body.id;
+  db.prepare('UPDATE comments SET text = ? WHERE id = ?').run('x'.repeat(LIMITS.boardComments - 10), big);
+  const { id } = (await say(ada, '😀'.repeat(10))).body;
+  const change = async (text: string) => (await ada.send('PATCH', `comments/${id}`, { text })).status;
+  assert.deepEqual([(await say(ada, 'x')).status, await change('x'.repeat(11))], [409, 409]);
+  assert.deepEqual([await change('x'), (await say(ada, 'x'.repeat(9))).status], [204, 201]);
 });

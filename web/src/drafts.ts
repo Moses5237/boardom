@@ -7,6 +7,8 @@ export interface Draft {
   text: string;
   /** Of the description it was started from. Comments have none: 0. */
   revision: number;
+  /** Of a new comment that was sent: sent again with the same id, it is stored once. */
+  id?: string;
 }
 
 const PREFIX = 'boardom-draft:';
@@ -26,7 +28,7 @@ export function readDraft(userId: string, boardId: string, cardId: string): Draf
   try {
     const found = JSON.parse(sessionStorage.getItem(keyOf(userId, boardId, cardId)) ?? 'null') as Partial<Draft> | null;
     return typeof found?.text === 'string' && typeof found.revision === 'number'
-      ? { text: found.text, revision: found.revision }
+      ? { text: found.text, revision: found.revision, ...(typeof found.id === 'string' && { id: found.id }) }
       : null;
   } catch {
     return null;

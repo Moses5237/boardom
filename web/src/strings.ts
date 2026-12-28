@@ -186,6 +186,7 @@ export const strings = {
   removeDate: 'Remove date',
   noDate: 'No date',
   enterDate: 'Enter a full date',
+  dateKept: 'Date not changed. Enter a full date.',
   due: (day: string) => `Due ${day}`,
   overdue: (day: string) => `Overdue ${day}`,
 
@@ -235,7 +236,7 @@ export const strings = {
   cardGone: 'Card not found',
   noticeText: {
     joined: (by: string, about: string) => `${by} joined “${about}”`,
-    declined: (by: string, about: string) => `${by} declined your invite to “${about}”`,
+    declined: (_by: string, about: string) => `Your invite to “${about}” was declined`,
     role: (by: string, about: string) => `${by} changed your role on “${about}”`,
     removed: (by: string, about: string) => `${by} removed you from “${about}”`,
     assigned: (by: string, about: string) => `${by} added you to “${about}”`,

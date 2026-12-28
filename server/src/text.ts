@@ -6,8 +6,11 @@ export function oneLine(raw: string): string {
     .replace(/\s+/g, ' ')
     .replace(/\p{Cc}/gu, '')
     .trim();
-  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(clean) ? clean : '';
+  return canBeSeen(clean) ? clean : '';
 }
+
+/** Whether anything in it shows on a screen. */
+export const canBeSeen = (text: string) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(text);
 
 /** Text of many lines as it is kept: every line break the same, other control characters gone. */
 export function manyLines(raw: string): string {

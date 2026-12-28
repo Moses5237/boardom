@@ -82,7 +82,7 @@ export function Bell({ path }: { path: string }) {
             <span className="bell-count" aria-hidden="true">
               {count}
             </span>
-            <span className="unseen">, {strings.newNotices(count)}</span>
+            <span className="unseen">{strings.newNotices(count)}</span>
           </>
         )}
       </button>
@@ -100,7 +100,15 @@ export function Bell({ path }: { path: string }) {
               </p>
               {!notices && !problem && <p role="status">{strings.loading}</p>}
               {problem && (
-                <button type="button" className="outline" onClick={() => void show()}>
+                <button
+                  type="button"
+                  className="outline"
+                  onClick={(e) => {
+                    // The button goes once they are read.
+                    e.currentTarget.closest('dialog')?.querySelector('h2')?.focus();
+                    void show();
+                  }}
+                >
                   {strings.tryAgain}
                 </button>
               )}

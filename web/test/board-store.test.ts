@@ -151,3 +151,15 @@ test('a closed store sends nothing more, whatever comes back', async () => {
   assert.deepEqual([await one, await two, asked.length], [false, false, 0]);
   assert.equal(await add('three'), false);
 });
+
+test('a read that was overtaken is done only when the newer one is', async () => {
+  const { store, next, show } = setUp();
+  let done = false;
+  const first = store.load().then(() => (done = true));
+  void store.load();
+  await (await next('GET boards/board')).answer({ ...aBoard(), lists: [] });
+  assert.equal(done, false);
+  await (await next('GET boards/board')).answer(aBoard());
+  await first;
+  assert.deepEqual(show(), look(aBoard()));
+});

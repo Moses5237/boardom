@@ -21,6 +21,12 @@ export const LIMITS = {
   comment: 5000,
   /** On a card. */
   comments: 1000,
-  /** What the bell keeps for a person: the newest. */
-  notices: 50,
+  /** All comments of a board together. */
+  boardComments: 5_000_000,
+  /** People on one card. */
+  assignees: 20,
+  /** What the bell keeps for a person: the newest about cards, and apart from those the newest about boards,
+   *  so that a busy card never pushes out that someone was removed. */
+  cardNotices: 40,
+  boardNotices: 10,
 } as const;

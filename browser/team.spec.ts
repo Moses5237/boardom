@@ -59,7 +59,7 @@ test('someone put on a card is told, and the news leads to the card', async ({ p
   await expect(card(page, 'milk')).toContainText('1 comment');
 
   await bob.goto(server.origin);
-  await expect(bell(bob)).toHaveAccessibleName('Notifications , 2 new');
+  await expect(bell(bob)).toHaveAccessibleName('Notifications 2 new');
   await bell(bob).click();
   await expect(bob.getByText('Ada commented on “milk”')).toBeVisible();
   await expect(bob.getByText('New', { exact: true })).toHaveCount(2);
@@ -126,7 +126,7 @@ test('people change and delete their own comments; an owner deletes any', async 
     .getByRole('button', { name: 'Delete', exact: true })
     .click();
   await expect(comments(page).getByRole('listitem')).toHaveCount(1);
-  await expect(comments(page).getByRole('heading', { name: 'Comments' })).toBeFocused();
+  await expect(comments(page).getByRole('button', { name: /^Actions for the comment by Ada/ })).toBeFocused();
   await button(page, 'Close').click();
   await expect(card(page, 'milk')).toContainText('1 comment');
 });
@@ -158,6 +158,115 @@ test('a comment sent again after a lost answer is there once, and what was not s
   await openCard(bob, 'milk');
   await expect(comments(bob).getByText('Two litres')).toBeVisible();
   await expect(field(bob, 'New comment')).toHaveCount(0);
+});
+
+test('closing the card while a comment is sent, or losing the answer, makes no second one', async ({ page }) => {
+  let hold: Promise<void> | null = null;
+  let lose = false;
+  await page.route('**/comments', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    await hold;
+    return lose ? route.abort() : route.fulfill({ response });
+  });
+  let release = () => {};
+  hold = new Promise((done) => (release = done));
+  await openCard(page, 'milk');
+  await field(page, 'New comment').fill('one');
+  await button(page, 'Add comment').click();
+  await button(page, 'Close').click();
+  release();
+  await expect(card(page, 'milk')).toContainText('1 comment');
+  await openCard(page, 'milk');
+  await expect(comments(page).getByRole('listitem')).toHaveCount(1);
+  await expect(field(page, 'New comment')).toHaveValue('');
+
+  lose = true;
+  await field(page, 'New comment').fill('two');
+  await button(page, 'Add comment').click();
+  await expect(comments(page).getByText('No connection')).toBeVisible();
+  lose = false;
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.reload();
+  await openCard(page, 'milk');
+  await expect(field(page, 'New comment')).toHaveValue('two');
+  await button(page, 'Add comment').click();
+  await expect(field(page, 'New comment')).toHaveValue('');
+  await expect(comments(page).getByRole('listitem')).toHaveCount(2);
+});
+
+test('two comments can be changed at once, and what was typed for a deleted one stays', async ({ page }) => {
+  await openCard(page, 'milk');
+  await addComment(page, 'one');
+  await addComment(page, 'two');
+  const edit = async (text: string, next: string) => {
+    const line = comments(page).getByRole('listitem').filter({ hasText: text });
+    await line.getByRole('button', { name: /^Actions/ }).click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await field(page, 'Edit comment').last().fill(next);
+  };
+  await edit('one', 'one changed');
+  await edit('two', 'two changed');
+  await expect(field(page, 'Edit comment')).toHaveCount(2);
+
+  // Typed on while it is saved: the form stays.
+  let release = () => {};
+  const hold = new Promise<void>((done) => (release = done));
+  await page.route('**/api/comments/*', async (route) => {
+    await hold;
+    return route.continue();
+  });
+  await button(page, 'Save comment').last().click();
+  await field(page, 'Edit comment').last().fill('two changed more');
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  release();
+  await saved;
+  await expect(comments(page).getByText('· edited')).toBeVisible();
+  await expect(field(page, 'Edit comment').last()).toHaveValue('two changed more');
+  await page.unroute('**/api/comments/*');
+  await button(page, 'Save comment').last().click();
+  await expect(field(page, 'Edit comment')).toHaveCount(1);
+  await expect(
+    comments(page)
+      .getByRole('button', { name: /^Actions/ })
+      .last(),
+  ).toBeFocused();
+
+  // Deleted elsewhere.
+  await button(page, 'Close').click();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await openCard(other, 'milk');
+  await comments(other)
+    .getByRole('button', { name: /^Actions/ })
+    .first()
+    .click();
+  await other.getByRole('menuitem', { name: 'Delete' }).click();
+  await settled(
+    other,
+    () =>
+      other
+        .getByRole('dialog', { name: 'Delete comment' })
+        .getByRole('button', { name: 'Delete', exact: true })
+        .click(),
+    '/api/comments/',
+  );
+  await openCard(page, 'milk');
+  await expect(comments(page).getByText('Text you haven’t saved')).toBeVisible();
+  await expect(comments(page).getByText('one changed')).toBeVisible();
+});
+
+test('Back closes a card that a notification opened', async ({ page }) => {
+  await openCard(page, 'milk');
+  await settled(page, () => page.getByRole('checkbox', { name: 'Bob' }).check(), '/assignees/');
+  await expect(heading(bob, 'Home')).toBeVisible();
+  await bob.reload();
+  await bell(bob).click();
+  await bob.getByRole('link', { name: 'Ada added you to “milk”' }).click();
+  await expect(bob.getByRole('dialog', { name: 'milk' })).toBeVisible();
+  await bob.goBack();
+  await expect(bob.getByRole('dialog')).toHaveCount(0);
+  await expect(button(bob, 'milk')).toBeFocused();
 });
 
 test('older comments come a page at a time', async ({ page }) => {

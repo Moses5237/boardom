@@ -205,7 +205,7 @@ function DueForm({ card, actions }: { card: Card; actions: Actions }) {
             } else {
               flush.current = null;
               setTyped(null);
-              setProblem(strings.enterDate);
+              setProblem(card.due ? strings.dateKept : strings.enterDate);
             }
           }}
         />

@@ -1378,7 +1378,8 @@ dialog .quick-add {
 .check .avatar {
   width: 1.625rem;
   height: 1.625rem;
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
+  letter-spacing: -0.02em;
 }
 
 .faces .avatar + .avatar {

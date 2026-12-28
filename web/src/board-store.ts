@@ -55,6 +55,8 @@ export class BoardStore {
   /** The card whose details are read with the board: the last one opened. */
   private opened: string | null = null;
   private loads = 0;
+  /** The newest read: one that was overtaken waits for it. */
+  private latest: Promise<void> = Promise.resolve();
   private sent = 0;
   private closed = false;
 
@@ -102,7 +104,13 @@ export class BoardStore {
     return kept;
   }
 
-  async load(): Promise<void> {
+  /** Done once the newest board is on the page, or why not. */
+  load(): Promise<void> {
+    this.latest = this.read();
+    return this.latest;
+  }
+
+  private async read(): Promise<void> {
     const mine = ++this.loads;
     const { sent } = this;
     try {
@@ -110,7 +118,11 @@ export class BoardStore {
         this.request('GET', `boards/${this.id}`) as Promise<Board>,
         this.opened && this.details(this.opened),
       ]);
-      if (this.closed || mine !== this.loads) return;
+      if (this.closed) return;
+      if (mine !== this.loads) {
+        await this.latest;
+        return;
+      }
       // This answer may be from before a change that has been saved since.
       if (sent !== this.sent) {
         await this.load();
@@ -121,7 +133,11 @@ export class BoardStore {
       this.show(this.waiting.length ? { gone: false } : { gone: false, problem: '' });
       if (this.state.board) this.onLoaded(this.state.board);
     } catch (err) {
-      if (this.closed || mine !== this.loads) return;
+      if (this.closed) return;
+      if (mine !== this.loads) {
+        await this.latest;
+        return;
+      }
       const { code, message } = asCallError(err);
       if (code !== 'not_found') {
         this.show({ problem: message });

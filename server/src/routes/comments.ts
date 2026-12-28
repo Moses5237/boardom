@@ -7,7 +7,7 @@ import { tx } from '../db.ts';
 import { Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
 import { notify } from '../notices.ts';
-import { manyLines } from '../text.ts';
+import { canBeSeen, manyLines } from '../text.ts';
 import { byId, countersOn, done, full, object, params, taken, uuid } from './common.ts';
 import type { ById } from './common.ts';
 
@@ -41,7 +41,7 @@ const shown = ({ byId, byName, edited, ...row }: CommentRow): Comment => ({
 
 function readText(raw: string): string {
   const clean = manyLines(raw);
-  if (!clean.trim()) throw new Refusal(400, 'bad_text', 'Write a comment');
+  if (!canBeSeen(clean)) throw new Refusal(400, 'bad_text', 'Write a comment');
   return clean;
 }
 
@@ -59,11 +59,13 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { boardId, userId: by } = access(ctx, req, 'card', id, 'editor');
     return tx(db, () => {
       if (!roleOn(db, boardId, userId)) throw new Refusal(404, 'member_gone', 'That person isn’t on this board');
-      const { changes } = db
-        .prepare('INSERT INTO card_assignees (card_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING')
-        .run(id, userId);
-      // Not again when the same request comes twice.
-      if (changes) notify(db, ctx.now(), { kind: 'assigned', to: userId, by, boardId, cardId: id });
+      const on = assignees(db, id);
+      // The same request may come twice.
+      if (on.includes(userId)) return done(reply);
+      if (on.length >= LIMITS.assignees) throw full('A card', LIMITS.assignees, 'people');
+      limitCreates(by);
+      db.prepare('INSERT INTO card_assignees (card_id, user_id) VALUES (?, ?)').run(id, userId);
+      notify(db, ctx.now(), { kind: 'assigned', to: userId, by, boardId, cardId: id });
       return done(reply);
     });
   });
@@ -75,21 +77,26 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
     return done(reply);
   });
 
-  app.get<ById & { Querystring: { before?: string } }>(
+  // Older than one comment, told by its time and id: it may have been deleted since.
+  app.get<ById & { Querystring: { at?: string; before?: string } }>(
     '/api/cards/:id/comments',
-    { schema: { params, querystring: object({ before: uuid }, []) } },
+    {
+      schema: {
+        params,
+        querystring: object({ at: { type: 'string', pattern: '^[0-9]{1,15}$' }, before: uuid }, []),
+      },
+    },
     (req): CommentList => {
       const { id } = req.params;
       access(ctx, req, 'card', id, 'viewer');
-      const { before = null } = req.query;
+      const { at = null, before = '' } = req.query;
       // One more than is shown says whether there are older ones.
       const rows = db
         .prepare(
-          `${COMMENTS} WHERE c.card_id = :id AND (:before IS NULL OR (c.created_at, c.id) <
-             (SELECT created_at, id FROM comments WHERE id = :before AND card_id = :id))
+          `${COMMENTS} WHERE c.card_id = :id AND (:at IS NULL OR (c.created_at, c.id) < (:at, :before))
            ORDER BY c.created_at DESC, c.id DESC LIMIT :most`,
         )
-        .all({ id, before, most: PAGE + 1 }) as unknown as CommentRow[];
+        .all({ id, at: at === null ? null : Number(at), before, most: PAGE + 1 }) as unknown as CommentRow[];
       return { comments: rows.slice(0, PAGE).reverse().map(shown), more: rows.length > PAGE };
     },
   );
@@ -114,6 +121,7 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
         if (count('SELECT count(*) AS n FROM comments WHERE card_id = ?', cardId) >= LIMITS.comments) {
           throw full('A card', LIMITS.comments, 'comments');
         }
+        checkRoom(boardId, wanted);
         limitCreates(userId);
         db.prepare('INSERT INTO comments (id, card_id, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)').run(
           id,
@@ -131,6 +139,17 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
     },
   );
 
+  /** Making one shorter is always fine. Counted by the database, which takes an emoji for one. */
+  function checkRoom(boardId: string, wanted: string, old = ''): void {
+    const length = (t: string) => count('SELECT length(?) AS n', t);
+    const more = length(wanted) - length(old);
+    const all = `SELECT coalesce(sum(length(m.text)), 0) AS n FROM comments m
+                 JOIN cards c ON c.id = m.card_id JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?`;
+    if (more > 0 && count(all, boardId) + more > LIMITS.boardComments) {
+      throw full('The comments on a board', LIMITS.boardComments, 'characters');
+    }
+  }
+
   const authorOf = (id: string) =>
     (db.prepare('SELECT user_id AS by FROM comments WHERE id = ?').get(id) as { by: string | null }).by;
   const notYours = () => new Refusal(403, 'forbidden', 'You can’t change that comment');
@@ -140,10 +159,13 @@ export function commentRoutes(app: FastifyInstance, ctx: Ctx): void {
     { schema: { params, body: object({ text }) } },
     (req, reply) => {
       const { id } = req.params;
-      const { userId } = access(ctx, req, 'comment', id, 'editor');
+      const { boardId, userId } = access(ctx, req, 'comment', id, 'editor');
       if (authorOf(id) !== userId) throw notYours();
       const wanted = readText(req.body.text);
-      db.prepare('UPDATE comments SET text = ?, edited = 1 WHERE id = ? AND text <> ?').run(wanted, id, wanted);
+      const { text: old } = readComment(id);
+      if (old === wanted) return done(reply);
+      checkRoom(boardId, wanted, old);
+      db.prepare('UPDATE comments SET text = ?, edited = 1 WHERE id = ?').run(wanted, id);
       return done(reply);
     },
   );
