@@ -169,7 +169,7 @@ export function MembersDialog(props: MembersDialogProps) {
                     <Face {...m} />
                     <div className="who">
                       <span>{m.id === userId ? strings.you(m.name) : m.name}</span>
-                      {m.about && <span className="hint">{m.about}</span>}
+                      {m.about && <span className="hint">{strings.statusIs(m.about)}</span>}
                       {m.email && <span className="hint">{m.email}</span>}
                     </div>
                     {isOwner ? (

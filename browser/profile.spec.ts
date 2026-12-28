@@ -90,3 +90,84 @@ test('initials show in place of a picture that cannot be loaded', async ({ page 
   await expect(page.getByText('Picture saved')).toBeVisible();
   await expect(page.locator('.person .avatar')).toHaveText('A');
 });
+
+const pickAny = async (page: Page) => {
+  await pick(page, 'me.png', 'image/png', await page.screenshot());
+};
+
+test('when the answer is lost, the page still shows what was saved', async ({ page }) => {
+  await page.goto(`${server.origin}/account`);
+  await page.route('**/api/account/picture', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await pickAny(page);
+  await expect(page.getByText('No connection')).toBeVisible();
+  await expect(button(page, 'Remove picture')).toBeVisible();
+  await expect.poll(() => widths(page)).toEqual([256, 256]);
+});
+
+test('removing a picture leaves the focus with someone who types on', async ({ page }) => {
+  await page.goto(`${server.origin}/account`);
+  await pickAny(page);
+  await expect(page.getByText('Picture saved')).toBeVisible();
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/account/picture', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await button(page, 'Remove picture').click();
+  await field(page, 'Status').pressSequentially('Aw');
+  answer();
+  await expect(page.getByText('Picture removed')).toBeVisible();
+  await expect(field(page, 'Status')).toBeFocused();
+  await page.keyboard.type('ay');
+  await expect(field(page, 'Status')).toHaveValue('Away');
+});
+
+test('another tab follows, without losing what is typed there', async ({ page, context }) => {
+  await page.goto(`${server.origin}/account`);
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/account`);
+  await pickAny(page);
+  await field(page, 'Status').fill('Away');
+  await button(page, 'Save').click();
+  await expect(field(other, 'Status')).toHaveValue('Away');
+  await expect.poll(() => widths(other)).toEqual([256, 256]);
+  await field(other, 'Status').fill('Back on');
+  await field(page, 'Status').fill('Here');
+  await button(page, 'Save').click();
+  await button(page, 'Remove picture').click();
+  await expect(button(other, 'Remove picture')).toHaveCount(0);
+  await expect(field(other, 'Status')).toHaveValue('Back on');
+});
+
+test('a picture never goes to someone else who logs in meanwhile', async ({ page, context }) => {
+  // Making it small takes until the other tab says so.
+  await page.addInitScript(() => {
+    const real = window.createImageBitmap.bind(window);
+    window.createImageBitmap = async (file: ImageBitmapSource) => {
+      await new Promise((resolve) => {
+        window.addEventListener('test-go', resolve);
+      });
+      return real(file);
+    };
+  });
+  await page.goto(`${server.origin}/account`);
+  await expect(button(page, 'Add picture')).toBeVisible();
+  let sent = 0;
+  page.on('request', (r) => (sent += r.method() === 'PUT' ? 1 : 0));
+  await pickAny(page);
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/account`);
+  await button(other, 'Log out').click();
+  await signUp(other, server, undefined, 'Carol');
+  await expect(page.getByRole('link', { name: 'Account: Carol' })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('test-go')));
+  // Longer than sending it would take.
+  await page.waitForTimeout(1500);
+  expect(sent).toBe(0);
+  await other.goto(`${server.origin}/account`);
+  await expect(button(other, 'Add picture')).toBeVisible();
+});

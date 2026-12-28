@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { AboutRequest, PictureSaved } from '../../../shared/src/api.ts';
+import type { AboutRequest, PictureSaved, User } from '../../../shared/src/api.ts';
 import { LIMITS } from '../../../shared/src/limits.ts';
 import { notFound } from '../boards.ts';
 import { tx } from '../db.ts';
@@ -27,11 +27,14 @@ export function profileRoutes(app: FastifyInstance, ctx: Ctx): void {
     refuseFor(overLimit(db, ctx.config.secret, CHANGES, userId, ctx.now()), 'Too many changes.');
   };
 
-  /** Everyone on their boards has them on the page. */
-  function tellBoards(reply: FastifyReply, userId: string): void {
+  /** Everyone on their boards has them on the page, and so have their own other tabs and devices. */
+  function tellAll(reply: FastifyReply, userId: string): void {
     const boards = db.prepare('SELECT board_id AS id FROM board_members WHERE user_id = ?').all(userId);
     for (const { id } of boards as { id: string }[]) live.tell(reply, id, 'head');
+    live.tellPeople([userId]);
   }
+
+  app.get('/api/account', (req): User => signedIn(ctx, req).user);
 
   app.put<{ Body: AboutRequest }>(
     '/api/account/about',
@@ -44,7 +47,7 @@ export function profileRoutes(app: FastifyInstance, ctx: Ctx): void {
           limitChanges(user.id);
           db.prepare('UPDATE users SET about = ? WHERE id = ?').run(about, user.id);
         });
-        tellBoards(reply, user.id);
+        tellAll(reply, user.id);
       }
       return done(reply);
     },
@@ -66,7 +69,7 @@ export function profileRoutes(app: FastifyInstance, ctx: Ctx): void {
         db.prepare('DELETE FROM pictures WHERE user_id = ?').run(user.id);
         db.prepare('INSERT INTO pictures (id, user_id, data) VALUES (?, ?, ?)').run(picture, user.id, data);
       });
-      tellBoards(reply, user.id);
+      tellAll(reply, user.id);
       return { picture };
     });
     ready();
@@ -75,18 +78,21 @@ export function profileRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.delete('/api/account/picture', (req, reply) => {
     const { user } = signedIn(ctx, req);
     const { changes } = db.prepare('DELETE FROM pictures WHERE user_id = ?').run(user.id);
-    if (changes) tellBoards(reply, user.id);
+    if (changes) tellAll(reply, user.id);
     return done(reply);
   });
 
   /** Without logging in: a page can't send its token for an <img>. The address can't be guessed, and only people
    *  on a board with them are given it. */
   app.get<ById>('/api/pictures/:id', byId, (req, reply) => {
-    const row = db.prepare('SELECT data FROM pictures WHERE id = ?').get(req.params.id) as
-      { data: Uint8Array } | undefined;
+    const { id } = req.params;
+    const row = db.prepare('SELECT data FROM pictures WHERE id = ?').get(id) as { data: Uint8Array } | undefined;
     if (!row) throw notFound();
-    return reply
-      .headers({ 'cache-control': 'private, max-age=86400, immutable', 'content-type': PICTURE_TYPE })
-      .send(Buffer.from(row.data));
+    const etag = `"${id}"`;
+    // Asked for each time, so that one that was taken away shows nowhere any more.
+    reply.headers({ 'cache-control': 'private, no-cache', etag, 'cross-origin-resource-policy': 'same-origin' });
+    // Caddy marks the ones it has compressed as weak.
+    if (req.headers['if-none-match']?.includes(etag)) return reply.code(304).send();
+    return reply.type(PICTURE_TYPE).send(Buffer.from(row.data));
   });
 }

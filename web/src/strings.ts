@@ -65,6 +65,7 @@ export const strings = {
   badPicture: 'Couldn’t read that picture. Choose a JPEG or PNG.',
   aboutHint: 'For example: On holiday until Monday',
   statusSaved: 'Status saved',
+  statusIs: (about: string) => `Status: ${about}`,
   changePassword: 'Change password',
   changeNote: 'Logs out your other devices',
   passwordSaved: 'Password changed',

@@ -1,4 +1,4 @@
-import type { ApiError, Profile, Session } from '../../shared/src/api.ts';
+import type { ApiError, Profile, Session, User } from '../../shared/src/api.ts';
 import { SEQ_HEADER } from '../../shared/src/live.ts';
 import { CallError } from './call-error.ts';
 import type { Method } from './call-error.ts';
@@ -72,6 +72,13 @@ export function setSession(next: Session | null, tell = true): void {
 /** What this person has just changed about themselves. Someone else may have logged in meanwhile. */
 export function changeUser(id: string, what: Partial<Profile>): void {
   if (session?.user.id === id) setSession({ ...session, user: { ...session.user, ...what } });
+}
+
+/** Reads them again: they may have changed something in another tab or on another device. */
+export async function readUser(id: string): Promise<void> {
+  // When it can't be read, what is on the page stays.
+  const user = await call<User>('GET', 'account', undefined, id).catch(() => null);
+  if (user) changeUser(id, user);
 }
 
 /** Tells the other tabs who is logged in now, by id, so none keeps showing someone who has left. */

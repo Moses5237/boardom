@@ -143,7 +143,7 @@ function MemberPicker({ card, members, actions }: { card: Card; members: Person[
             <Face {...member} />{' '}
             <span>
               {member.name}
-              {member.about && <span className="hint"> · {member.about}</span>}
+              {member.about && <span className="hint">{strings.statusIs(member.about)}</span>}
             </span>
           </label>
         ))}

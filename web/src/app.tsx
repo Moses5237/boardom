@@ -5,7 +5,7 @@ import { useBoardList } from './board-list.ts';
 import type { MyBoards } from './board-list.ts';
 import { BoardPage } from './board.tsx';
 import { Boards } from './boards.tsx';
-import { currentSession, openSession, watchSession } from './api.ts';
+import { currentSession, openSession, readUser, watchSession } from './api.ts';
 import { CallError } from './call-error.ts';
 import { Link, Page } from './form.tsx';
 import { go, usePath } from './navigation.ts';
@@ -95,10 +95,12 @@ function SignedIn({ path, user }: { path: string; user: User }) {
   const mine = useBoardList(path);
   useEffect(() => {
     link.start();
+    const unwatch = link.onPerson(() => void readUser(user.id));
     return () => {
+      unwatch();
       link.stop();
     };
-  }, []);
+  }, [user.id]);
   return (
     <div className="shell">
       <SidePanel {...{ path, user }} boards={mine.boards ?? []} />

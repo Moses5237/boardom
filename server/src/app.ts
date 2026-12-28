@@ -135,8 +135,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: logStream && {
       stream: logStream,
-      // No query string, headers or address (Caddy's log has the address).
-      serializers: { req: (req) => ({ method: req.method, path: req.url.split('?')[0] }) },
+      // No query string, headers or address (Caddy's log has the address). Nor which picture: its id opens it.
+      serializers: {
+        req: (req) => ({
+          method: req.method,
+          path: req.url.split('?')[0]?.replace(/^\/api\/pictures\/.*/, '/api/pictures/…'),
+        }),
+      },
     },
     // Wrong types are refused, not turned into the right one.
     ajv: { customOptions: { coerceTypes: false } },

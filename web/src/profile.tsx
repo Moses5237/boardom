@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { AboutRequest, PictureSaved, User } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
-import { call, changeUser } from './api.ts';
+import { call, changeUser, readUser } from './api.ts';
 import { CallError } from './call-error.ts';
 import { Face } from './face.tsx';
 import { Field, Form } from './form.tsx';
@@ -12,10 +12,20 @@ import { strings } from './strings.ts';
 export function Profile({ user }: { user: User }) {
   const file = useRef<HTMLInputElement>(null);
   const change = useRef<HTMLButtonElement>(null);
+  const remove = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [note, setNote] = useState('');
-  const [about, setAbout] = useState(user.about);
+  const [saved, setSaved] = useState(false);
+  /** What is in the field, until it is saved. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const about = typed ?? user.about;
+  /** With this person's name on it: someone else may log in on another tab while a picture is made small. */
+  const send = <T,>(method: 'PUT' | 'DELETE', path: string, body?: object) => call<T>(method, path, body, user.id);
+  /** The answer may have been lost, and the change made. */
+  const look = (err: unknown) => {
+    if (err instanceof CallError && err.code === 'offline') void readUser(user.id);
+  };
 
   async function attempt(act: () => Promise<string | null>, done: string): Promise<void> {
     if (busy) return;
@@ -23,9 +33,13 @@ export function Profile({ user }: { user: User }) {
     setProblem('');
     setNote('');
     try {
-      changeUser(user.id, { picture: await act() });
+      const picture = await act();
+      // The button that was pressed goes. Unless they went on elsewhere meanwhile.
+      if (picture === null && document.activeElement === remove.current) change.current?.focus();
+      changeUser(user.id, { picture });
       setNote(done);
     } catch (err) {
+      look(err);
       setProblem(err instanceof CallError ? err.message : strings.unexpected);
     } finally {
       setBusy(false);
@@ -50,7 +64,7 @@ export function Profile({ user }: { user: User }) {
           e.target.value = '';
           if (!picked) return;
           void attempt(
-            async () => (await call<PictureSaved>('PUT', 'account/picture', await squareJpeg(picked))).picture,
+            async () => (await send<PictureSaved>('PUT', 'account/picture', await squareJpeg(picked))).picture,
             strings.pictureSaved,
           );
         }}
@@ -61,20 +75,21 @@ export function Profile({ user }: { user: User }) {
           type="button"
           className="outline"
           aria-disabled={busy}
-          onClick={() => file.current?.click()}
+          onClick={() => {
+            if (!busy) file.current?.click();
+          }}
         >
           {user.picture ? strings.changePicture : strings.addPicture}
         </button>
         {user.picture && (
           <button
+            ref={remove}
             type="button"
             className="quiet"
             aria-disabled={busy}
             onClick={() => {
               void attempt(async () => {
-                await call('DELETE', 'account/picture');
-                // This button goes.
-                change.current?.focus();
+                await send('DELETE', 'account/picture');
                 return null;
               }, strings.pictureRemoved);
             }}
@@ -86,14 +101,22 @@ export function Profile({ user }: { user: User }) {
       <p role="alert" className="problem">
         {problem}
       </p>
+      <p role="status" className="hint">
+        {note}
+      </p>
       <Form
         submit={strings.save}
         onSubmit={async () => {
-          setNote('');
+          setSaved(false);
           const wanted: AboutRequest = { about: about.trim() };
-          await call('PUT', 'account/about', wanted);
+          await send('PUT', 'account/about', wanted).catch((err: unknown) => {
+            look(err);
+            throw err;
+          });
           changeUser(user.id, wanted);
-          setNote(strings.statusSaved);
+          // Unless they typed on meanwhile.
+          setTyped((now) => (now === typed ? null : now));
+          setSaved(true);
         }}
       >
         <Field
@@ -105,12 +128,12 @@ export function Profile({ user }: { user: User }) {
           maxLength={LIMITS.about}
           hint={strings.aboutHint}
           onChange={(e) => {
-            setAbout(e.target.value);
+            setTyped(e.target.value);
           }}
         />
       </Form>
       <p role="status" className="hint">
-        {note}
+        {saved && strings.statusSaved}
       </p>
     </section>
   );

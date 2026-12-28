@@ -206,7 +206,7 @@ test('a request may take 30 seconds to arrive, no longer', (t) => {
   assert.equal(setUp(t).app.server.requestTimeout, 30_000);
 });
 
-test('the log holds no query, header or address', async (t) => {
+test('the log holds no query, header, address or picture', async (t) => {
   const lines: string[] = [];
   const { app } = setUp(t, { logStream: { write: (line) => lines.push(line) } });
   await app.inject({
@@ -214,9 +214,11 @@ test('the log holds no query, header or address', async (t) => {
     headers: { authorization: 'Bearer in-header', cookie: 'c=in-cookie' },
     remoteAddress: '203.0.113.9',
   });
+  // Its id is all it takes to open a picture.
+  await app.inject({ url: '/api/pictures/in-picture' });
   const log = lines.join('');
   assert.match(log, /"path":"\/api\/health"/);
-  assert.doesNotMatch(log, /in-query|in-header|in-cookie|203\.0\.113\.9/);
+  assert.doesNotMatch(log, /in-query|in-picture|in-header|in-cookie|203\.0\.113\.9/);
 });
 
 test('a web folder that was asked for but holds no build stops the start', (t) => {

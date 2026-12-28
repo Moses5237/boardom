@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ApiError, Members, PictureSaved } from '../../shared/src/api.ts';
+import type { ApiError, Members, PictureSaved, User } from '../../shared/src/api.ts';
 import { LIMITS } from '../../shared/src/limits.ts';
 import { cleanJpeg } from '../src/jpeg.ts';
 import { HOUR } from '../src/limits.ts';
@@ -24,6 +24,14 @@ test('a picture is kept without what the camera wrote in it', () => {
   assert.deepEqual(cleanJpeg(raw), PICTURE);
 });
 
+test('that holds after the first scan too', () => {
+  const more = Buffer.concat([part(0xc4, 6), part(0xda, 1, 1, 0, 0, 63, 1), Buffer.from([8, 0xff, 0, 0xff, 0xd3, 8])]);
+  const end = Buffer.from([0xff, 0xd9]);
+  const scan = SCAN.subarray(0, -2);
+  const raw = Buffer.concat([START, TABLES, frame(256, 256), scan, CAMERA, more, CAMERA, end]);
+  assert.deepEqual(cleanJpeg(raw), Buffer.concat([START, TABLES, frame(256, 256), scan, more, end]));
+});
+
 test('what is no whole JPEG of a small size is refused', () => {
   const max = LIMITS.pictureSide;
   assert.ok(cleanJpeg(Buffer.concat([START, TABLES, frame(max, max), SCAN])));
@@ -35,6 +43,9 @@ test('what is no whole JPEG of a small size is refused', () => {
     'no size': Buffer.concat([START, TABLES, SCAN]),
     'two sizes': Buffer.concat([START, frame(1, 1), frame(1, 1), SCAN]),
     'more after its end': Buffer.concat([PICTURE, Buffer.from('<html>')]),
+    'more, with an end of its own': Buffer.concat([PICTURE, Buffer.from('<html>'), Buffer.from([0xff, 0xd9])]),
+    'another picture after it': Buffer.concat([PICTURE, START, CAMERA, frame(1, 1), SCAN]),
+    'a size after the scan': Buffer.concat([START, SCAN.subarray(0, -2), frame(1, 1), Buffer.from([0xff, 0xd9])]),
   };
   for (const [what, data] of Object.entries(wrong)) assert.equal(cleanJpeg(data), null, what);
   for (let length = 0; length < PICTURE.length; length++) {
@@ -58,7 +69,7 @@ function withPictures(t: Parameters<typeof setUp>[0]) {
 }
 
 test('a picture shows for people on the same board, and a new one takes its place', async (t) => {
-  const { person, join, upload, look, db } = withPictures(t);
+  const { app, person, join, upload, look, db } = withPictures(t);
   const [ada, bob] = [person('ada'), person('bob')];
   const board = await ada.make('boards', 'Home');
   join(board, bob.id, 'viewer');
@@ -72,7 +83,16 @@ test('a picture shows for people on the same board, and a new one takes its plac
   assert.equal(shown.headers['x-content-type-options'], 'nosniff');
   assert.deepEqual(shown.rawPayload, PICTURE);
 
+  const again = (etag: string) =>
+    app.inject({ method: 'GET', url: `/api/pictures/${first}`, headers: { 'if-none-match': etag } });
+  assert.equal(shown.headers['cache-control'], 'private, no-cache');
+  assert.equal(shown.headers['cross-origin-resource-policy'], 'same-origin');
+  const etag = String(shown.headers.etag);
+  assert.deepEqual([(await again(etag)).statusCode, (await again(`W/${etag}`)).statusCode], [304, 304]);
+  assert.equal((await again('"other"')).statusCode, 200);
+
   const second = (await upload(ada, PICTURE)).body.picture;
+  assert.equal((await again(etag)).statusCode, 404, 'a browser that still has it is told too');
   assert.notEqual(second, first);
   assert.equal((await look(first)).statusCode, 404);
   assert.equal(await seen(), second);
@@ -113,6 +133,7 @@ test('a status is one line, shows for people on the same board, and can be empti
   assert.equal(await set('  On holiday\nuntil Monday 🏖 '), 204);
   assert.equal(await seen(), 'On holiday until Monday 🏖');
   assert.equal(ada.freshSession().session.user.about, 'On holiday until Monday 🏖');
+  assert.equal((await ada.send<User>('GET', 'account')).body.about, 'On holiday until Monday 🏖');
   assert.equal(await set('x'.repeat(LIMITS.about + 1)), 400);
   assert.equal(await set(''), 204);
   assert.equal(await seen(), '');

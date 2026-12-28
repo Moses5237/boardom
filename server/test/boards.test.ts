@@ -290,6 +290,7 @@ test('every board route lets in only the roles it should; to a stranger the boar
     'POST /api/account/password',
     'POST /api/account/delete',
     // Their own, and pictures; tested in profile.test.ts.
+    'GET /api/account',
     'PUT /api/account/about',
     'PUT /api/account/picture',
     'DELETE /api/account/picture',
