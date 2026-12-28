@@ -33,6 +33,10 @@ async function join(): Promise<void> {
   await expect(heading(bob, 'Home')).toBeVisible();
 }
 
+/** Whether the browser would warn about unsaved text. */
+const asksBeforeClosing = (who: Page) =>
+  who.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+
 test('someone invited joins and edits; made a viewer, they only look; removed, they are out', async ({ page }) => {
   await invite(page, 'Can edit');
   await checkAccessible(page);
@@ -144,6 +148,7 @@ test('someone who is removed can still copy what they had not saved', async ({ p
   await join();
   await button(bob, 'milk').click();
   await field(bob, 'Description').fill('two bottles');
+  expect(await asksBeforeClosing(bob)).toBe(true);
   await page.reload();
   await button(page, 'Members').click();
   await button(page, 'Remove Bob').click();
@@ -152,6 +157,8 @@ test('someone who is removed can still copy what they had not saved', async ({ p
   await button(bob, 'Save description').click();
   await expect(bob.getByText('Board not found')).toBeVisible();
   await expect(bob.getByText('two bottles')).toBeVisible();
+  // It can't be saved any more, so closing the tab doesn't ask.
+  expect(await asksBeforeClosing(bob)).toBe(false);
   await button(bob, 'Discard my text').click();
   await expect(bob.getByText('two bottles')).toHaveCount(0);
 });

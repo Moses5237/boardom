@@ -114,27 +114,34 @@ const DATE_PAUSE_MS = 800;
 
 function DueForm({ card, actions }: { card: Card; actions: Actions }) {
   const id = useId();
-  /** What is in the box until it is saved; `due` is the date it stands for, undefined when it is none. */
-  const [typed, setTyped] = useState<{ text: string; due: string | null | undefined } | null>(null);
+  /** What is in the box until it is saved. */
+  const [typed, setTyped] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
-  const finish = useRef(() => undefined as unknown);
+  /** Saves a whole date that is waiting for the pause to end. */
+  const flush = useRef<(() => void) | null>(null);
+
+  function save(due: string | null): void {
+    flush.current = null;
+    setTyped(null);
+    if (due !== card.due) actions.setDue(card, due);
+  }
+
   useEffect(() => {
-    finish.current = () => {
-      if (!typed) return;
-      setTyped(null);
-      if (typed.due === undefined) setProblem(strings.enterDate);
-      else if (typed.due !== card.due) actions.setDue(card, typed.due);
-    };
-  });
-  useEffect(() => {
-    if (typed?.due === undefined) return;
-    const timer = setTimeout(() => finish.current(), DATE_PAUSE_MS);
+    if (typed === null || !flush.current) return;
+    const timer = setTimeout(() => flush.current?.(), DATE_PAUSE_MS);
     return () => {
       clearTimeout(timer);
     };
   }, [typed]);
-  // Closed right after picking.
-  useEffect(() => () => void finish.current(), []);
+  useEffect(() => {
+    // The card or the tab may close right after picking. Before the page's own check for unsaved changes.
+    const now = () => flush.current?.();
+    window.addEventListener('beforeunload', now, true);
+    return () => {
+      window.removeEventListener('beforeunload', now, true);
+      now();
+    };
+  }, []);
   return (
     <section aria-label={strings.dueDate}>
       <div className="field">
@@ -144,20 +151,32 @@ function DueForm({ card, actions }: { card: Card; actions: Actions }) {
           type="date"
           min="1900-01-01"
           max="9999-12-31"
-          value={typed?.text ?? card.due ?? ''}
+          value={typed ?? card.due ?? ''}
           data-focus="due"
           onChange={(e) => {
             const { value, validity } = e.target;
             setProblem('');
-            // Half a date reads as none, and a year being typed as one long ago.
-            setTyped({ text: value, due: validity.valid ? value || null : undefined });
+            // Half a date is not valid, nor is a year being typed: that reads as one long ago.
+            flush.current = validity.valid
+              ? () => {
+                  save(value || null);
+                }
+              : null;
+            setTyped(value);
           }}
-          onBlur={() => finish.current()}
+          onBlur={(e) => {
+            // Asked again: going from half a date to none is no change to React.
+            const { value, validity } = e.target;
+            if (validity.valid) {
+              save(value || null);
+            } else {
+              flush.current = null;
+              setTyped(null);
+              setProblem(strings.enterDate);
+            }
+          }}
         />
       </div>
-      <p role="alert" className="problem">
-        {problem}
-      </p>
       <p className="facts">{card.due ? <Due card={card} /> : strings.noDate}</p>
       {card.due && (
         <button
@@ -172,6 +191,10 @@ function DueForm({ card, actions }: { card: Card; actions: Actions }) {
           {strings.removeDate}
         </button>
       )}
+      {/* Last, so that it moves nothing that is being pressed. */}
+      <p role="alert" className="problem">
+        {problem}
+      </p>
     </section>
   );
 }

@@ -8,7 +8,7 @@ import type { startServer } from './server.ts';
 export const PASSWORD = 'correct horse battery';
 
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-export const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+export const heading = (page: Page, name: string, level = 1) => page.getByRole('heading', { level, name, exact: true });
 export const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
 
 export async function signUp(

@@ -37,6 +37,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { count } = countersOn(ctx);
 
   const noInvite = () => new Refusal(404, 'not_found', 'This invite no longer works');
+  const onBoard = () => new Refusal(409, 'already_member', 'Already on this board');
   const lastOwner = () => new Refusal(409, 'last_owner', 'A board needs an owner. Make someone else an owner first.');
   const owners = (boardId: string) =>
     count("SELECT count(*) AS n FROM board_members WHERE board_id = ? AND role = 'owner'", boardId);
@@ -124,7 +125,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
             'SELECT 1 FROM board_members m JOIN users u ON u.id = m.user_id WHERE m.board_id = ? AND u.email = ?',
           )
           .get(boardId, address);
-        if (isMember) throw new Refusal(409, 'already_member', 'Already on this board');
+        if (isMember) throw onBoard();
         if (db.prepare('SELECT 1 FROM invites WHERE board_id = ? AND email = ?').get(boardId, address)) {
           throw new Refusal(409, 'already_invited', 'Already invited');
         }
@@ -146,8 +147,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.delete<ById>('/api/invites/:id', byId, (req, reply) => {
     access(ctx, req, 'invite', req.params.id, 'owner');
     const { changes } = db.prepare('DELETE FROM invites WHERE id = ? AND accepted = 0').run(req.params.id);
-    // They are on the board already.
-    if (!changes) throw noInvite();
+    if (!changes) throw onBoard();
     return done(reply);
   });
 

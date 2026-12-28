@@ -1,6 +1,19 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { button, card, checkAccessible, field, makeBoard, quickAdd, settled, signUp, status } from './pages.ts';
+import {
+  button,
+  card,
+  checkAccessible,
+  expectCards,
+  field,
+  heading,
+  list,
+  makeBoard,
+  quickAdd,
+  settled,
+  signUp,
+  status,
+} from './pages.ts';
 import { startServer } from './server.ts';
 
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -99,6 +112,39 @@ test('a due date shows on the card, says when it has passed, and comes off', asy
   await settled(page, () => button(page, 'Remove date').click(), '/api/cards/');
   await expect(page.getByText('No date')).toBeVisible();
   await expect(field(page, 'Due date').last()).toBeFocused();
+});
+
+test('typed by keyboard, a date is saved once, half a date is not, and an emptied one comes off', async ({ page }) => {
+  const due = field(page, 'Due date').last();
+  const sent: (string | null)[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PATCH') sent.push(r.postData());
+  });
+  await button(page, 'milk').click();
+  await due.focus();
+  await page.keyboard.type('0202');
+  await heading(page, 'milk', 2).click();
+  await expect(page.getByText('Enter a full date')).toBeVisible();
+  await due.focus();
+  await settled(page, () => page.keyboard.type('02022040'), '/api/cards/');
+  await expect(due).toHaveValue('2040-02-02');
+  expect(sent).toEqual(['{"due":"2040-02-02"}']);
+  await heading(page, 'milk', 2).click();
+  await due.focus();
+  for (const key of ['Backspace', 'ArrowRight', 'Backspace', 'ArrowRight', 'Backspace']) await page.keyboard.press(key);
+  await settled(page, () => heading(page, 'milk', 2).click(), '/api/cards/');
+  await expect(page.getByText('No date')).toBeVisible();
+});
+
+test('with many lists, the menu opens the card where it is moved', async ({ page }) => {
+  for (const title of ['A', 'B', 'C', 'D', 'E']) await quickAdd(page, 'Add list', title);
+  await expect(list(page, 'E')).toBeVisible();
+  await button(page, 'Actions for milk').click();
+  await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  await expect(field(page, 'List')).toBeFocused();
+  await field(page, 'List').selectOption('E');
+  await button(page, 'Move').click();
+  await expectCards(page, 'E', ['milk']);
 });
 
 test('labels are made, put on a card, changed and deleted', async ({ page }) => {

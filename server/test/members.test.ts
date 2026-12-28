@@ -37,7 +37,7 @@ test('an invited person sees who asks and for what, accepts, and is on the board
   assert.deepEqual(await waiting(bob), []);
   assert.deepEqual(await bob.send('POST', `invites/${id}/accept`), accepted, 'again, after a lost answer');
   assert.equal((await bob.send('POST', `invites/${id}/decline`)).status, 404);
-  assert.equal((await ada.send('DELETE', `invites/${id}`)).status, 404, 'too late to take back');
+  assert.equal((await ada.send('DELETE', `invites/${id}`)).status, 409, 'too late to take back');
   assert.deepEqual((await ada.send<Members>('GET', `boards/${board}/members`)).body.invites, []);
   await ada.send('DELETE', `boards/${board}/members/${bob.id}`);
   assert.equal((await bob.send('POST', `invites/${id}/accept`)).status, 404, 'it does not let them back in');

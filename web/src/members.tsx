@@ -43,15 +43,12 @@ export function MembersDialog(props: MembersDialogProps) {
   /** The lower role an owner picked for themselves, until they confirm it. */
   const [lower, setLower] = useState<Role | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const reads = useRef(0);
   const last = useRef<Promise<unknown>>(Promise.resolve());
   const own = found?.members.find((m) => m.id === userId)?.role;
   const isOwner = own === 'owner';
 
   const load = useCallback(async () => {
-    const mine = ++reads.current;
-    const answer = await call<Members>('GET', `boards/${boardId}/members`);
-    if (mine === reads.current) setFound(answer);
+    setFound(await call<Members>('GET', `boards/${boardId}/members`));
   }, [boardId]);
 
   /** Does it, then shows what the server has now, also when it was refused. One after the other, so that the
