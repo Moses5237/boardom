@@ -122,6 +122,8 @@ test('an unreachable server is not shown as being logged out', async ({ page }) 
 });
 
 test('every page passes the accessibility rules, light and dark, and fits a small phone', async ({ page }) => {
+  // Many checks of a whole page: about 40 seconds in Firefox.
+  test.slow();
   await page.setViewportSize({ width: 320, height: 640 });
   const check = () => checkAccessible(page);
   for (const [path, title] of [
