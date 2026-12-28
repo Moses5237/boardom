@@ -10,11 +10,15 @@ path=$(docker compose exec -T app node --disable-warning=ExperimentalWarning ser
 name=$(basename "$path")
 docker compose cp "app:$path" "$dir/$name.part"
 [ -s "$dir/$name.part" ]
+# What the app made and checked is what must have arrived. The PC with the second copy checks against it too.
+hash=$(docker compose exec -T app sha256sum -- "$path" </dev/null | cut -d' ' -f1)
+[ "$(sha256sum "$dir/$name.part" | cut -d' ' -f1)" = "$hash" ] || { echo "$name was damaged while it was copied" >&2; exit 1; }
+echo "$hash  $name" >"$dir/$name.sha256"
 # The copy comes with the mode it had in the container.
 chmod 600 "$dir/$name.part"
 mv "$dir/$name.part" "$dir/$name"
 # Only this copy stays: on the volume nothing would delete it in time.
 docker compose exec -T app rm -- "$path" </dev/null
 # The newest 30 stay: with one a night, what someone deleted is gone from here in 30 days.
-ls -1 "$dir" | grep '^boardom-.*\.db$' | sort | head -n -30 | while read -r old; do rm -- "$dir/$old"; done
+ls -1 "$dir" | grep '^boardom-.*\.db$' | sort | head -n -30 | while read -r old; do rm -f -- "$dir/$old" "$dir/$old.sha256"; done
 echo "$dir/$name"

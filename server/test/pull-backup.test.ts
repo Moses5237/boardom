@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import {
   copyFileSync,
   existsSync,
@@ -23,7 +25,7 @@ const SSH = `$dir = Split-Path $PSCommandPath
 if (Test-Path "$dir\\down") { exit 255 }
 $bytes = [IO.File]::ReadAllBytes("$dir\\backup")
 switch -Wildcard ($args[-1]) {
-  '*sha256sum' { (Get-FileHash "$dir\\backup" -Algorithm SHA256).Hash.ToLower() + '  ${NAME}' }
+  '*cat' { Get-Content "$dir\\note" }
   'base64*' { [Convert]::ToBase64String($bytes) }
   'touch*' { 'x' | Set-Content "$dir\\touched" }
 }
@@ -38,7 +40,9 @@ test('the second copy', { skip: process.platform !== 'win32' }, async (t) => {
   const [bin, folder] = [join(dir, 'bin'), join(dir, 'copies')];
   for (const path of [bin, folder]) mkdirSync(path);
   writeFileSync(join(bin, 'ssh.ps1'), SSH);
-  writeFileSync(join(bin, 'backup'), 'SQLite format 3 and the rest');
+  const backup = 'SQLite format 3 and the rest';
+  writeFileSync(join(bin, 'backup'), backup);
+  writeFileSync(join(bin, 'note'), `${createHash('sha256').update(backup).digest('hex')}  ${NAME}`);
   const run = (...args: string[]) => {
     rmSync(join(bin, 'touched'), { force: true });
     // Windows takes PATH in any case, a copy of the environment does not: with two, the real ssh would run.
@@ -64,11 +68,31 @@ test('the second copy', { skip: process.platform !== 'win32' }, async (t) => {
     assert.notEqual(readFileSync(copy).length, 0);
   });
 
-  await t.test('is not replaced when the file on the server has changed', () => {
+  await t.test('is never replaced by a file that was damaged on the server', () => {
     const good = readFileSync(copy);
-    writeFileSync(join(bin, 'backup'), 'SQLite form');
-    assert.deepEqual(run('-Server', 'x'), { status: 1, touched: false });
+    writeFileSync(join(bin, 'backup'), 'garbage');
+    assert.equal(run('-Server', 'x').status, 0);
     assert.deepEqual(readFileSync(copy), good);
+    // Not even when there is none yet: the older ones stay, and the warning will come.
+    rmSync(copy);
+    writeFileSync(join(folder, old), good);
+    assert.deepEqual(run('-Server', 'x'), { status: 1, touched: false });
+    assert.deepEqual(readdirSync(folder), [old]);
+    writeFileSync(copy, good);
+  });
+
+  await t.test('is not taken for damaged while something else has it open', async () => {
+    writeFileSync(join(bin, 'down'), '');
+    writeFileSync(join(folder, old), readFileSync(copy));
+    const lock = `$f = [IO.File]::Open('${copy}', 'Open', 'Read', 'Delete'); 'held'; [Console]::In.ReadLine()`;
+    const holder = spawn('powershell', ['-NoProfile', '-Command', lock], { stdio: ['pipe', 'pipe', 'inherit'] });
+    await once(holder.stdout, 'data');
+    run('-Server', 'x');
+    holder.stdin.end('\n');
+    await once(holder, 'exit');
+    assert.deepEqual(readdirSync(folder), [old, `${NAME}.enc`]);
+    rmSync(join(folder, old));
+    rmSync(join(bin, 'down'));
   });
 
   await t.test('loses its old ones even when the server is away, but never the newest that opens', () => {

@@ -27,9 +27,10 @@ function Open-Copy([string]$Path) {
   , [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($Path), $purpose, $account)
 }
 # The hash of what is in a copy, or nothing when it is missing or damaged: Windows checks that it is whole.
+# One that can't be read just now is neither, and stops the script.
 function Get-CopyHash([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path)) { return $null }
-  try { Get-Sha256 (Open-Copy $Path) } catch { $null }
+  try { Get-Sha256 (Open-Copy $Path) } catch [Security.Cryptography.CryptographicException] { $null }
 }
 function Invoke-Server([string]$Command) {
   $answer = & ssh -o BatchMode=yes -o ConnectTimeout=20 $Server $Command
@@ -49,20 +50,20 @@ if (-not $Server) { throw 'Say which server: -Server ubuntu@<server>' }
 
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
 try {
-  # "<sha256>  boardom-<time>.db". No double quotes in the command: Windows PowerShell drops them.
-  $line = Invoke-Server 'cd ~/boardom-backups && ls -1 | grep -E ^boardom-.*[.]db$ | sort | tail -1 | xargs -r sha256sum'
+  # "<sha256>  boardom-<time>.db", written when the backup was made. No double quotes in the command: Windows PowerShell drops them.
+  $line = Invoke-Server 'cd ~/boardom-backups && ls -1 | grep -E ^boardom-.*[.]db[.]sha256$ | sort | tail -1 | xargs -r cat'
   if ("$line" -notmatch '^([0-9a-f]{64})\s+(boardom-\d{4}-\d\d-\d\dT[0-9A-Z-]+\.db)$') { throw "No backup on the server: $line" }
   $hash, $name = $Matches[1], $Matches[2]
   $copy = Join-Path $Folder "$name.enc"
 
   $kept = Get-CopyHash $copy
-  # A backup never changes once it is made, so then the server's is the damaged one.
+  # A backup never changes once it is made, so one of the two notes is wrong.
   if ($kept -and $kept -ne $hash) { throw "$name on the server is not what it was. The good copy here stays: $copy" }
   if (-not $kept) {
     # As text, so it never lies on this disk unencrypted.
     $text = (Invoke-Server "base64 -w 0 ~/boardom-backups/$name") -join ''
     $bytes = [Convert]::FromBase64String($text)
-    if ((Get-Sha256 $bytes) -ne $hash) { throw "$name did not arrive whole" }
+    if ((Get-Sha256 $bytes) -ne $hash) { throw "$name is damaged on the server, or did not arrive whole" }
     [IO.File]::WriteAllBytes("$copy.part", [Security.Cryptography.ProtectedData]::Protect($bytes, $purpose, $account))
     if ((Get-CopyHash "$copy.part") -ne $hash) { throw "The copy of $name can't be opened again" }
     Move-Item -Force -LiteralPath "$copy.part" -Destination $copy
@@ -77,6 +78,6 @@ try {
     Where-Object { $_.Name -match '^boardom-\d{4}-\d\d-\d\dT[0-9A-Z-]+\.db\.enc$' } | Sort-Object Name -Descending)
   $good = $copies | Where-Object { Get-CopyHash $_.FullName } | Select-Object -First 1
   if ($good) {
-    $copies | Where-Object { $_.Name -ne $good.Name -and $_.Name.Substring(8, 10) -le $oldest } | Remove-Item
+    $copies | Where-Object { $_.Name -lt $good.Name -and $_.Name.Substring(8, 10) -le $oldest } | Remove-Item
   }
 }
