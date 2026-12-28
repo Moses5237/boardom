@@ -256,4 +256,31 @@ test('what the other changes leaves a filter at once, also while it is open, and
   await expect(heading(page, 'Home')).toBeFocused();
   await status(bob, 'bread').selectOption('waiting');
   await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
+  // Gone and back while its window is open: it is another button now.
+  await button(page, 'bread').click();
+  await status(bob, 'bread').selectOption('done');
+  await expectCards(page, 'To do', ['milk', 'eggs']);
+  await status(bob, 'bread').selectOption('waiting');
+  await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'bread')).toBeFocused();
+});
+
+test('a filter by someone who leaves the board is off, also when they come back', async ({ page }) => {
+  await bobJoins(page);
+  const filter = field(page, 'Filter by person');
+  await filter.selectOption('Bob');
+  await expectCards(page, 'To do', []);
+  await button(page, 'Members').click();
+  await button(page, 'Remove Bob').click();
+  await button(page, 'Remove').click();
+  await expect(button(page, 'Remove Bob')).toHaveCount(0);
+  await button(page, 'Close').click();
+  await expect(filter).toHaveCount(0);
+  await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
+  // Where invites show.
+  await bob.getByRole('link', { name: 'All boards' }).click();
+  await bobJoins(page);
+  await expect(filter).toHaveValue('');
+  await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
 });

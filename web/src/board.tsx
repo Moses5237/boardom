@@ -234,8 +234,11 @@ export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
   const [done, total] = [cards.filter((c) => c.status === 'done').length, cards.length];
   const closeCard = (cardKey: string) => {
     setOpenCard(null);
-    // The browser gives the focus back to the card, unless someone's change took it out of the filter.
-    if (!document.querySelector(`[data-focus="${cardKey}"]`)) focus(cardKey);
+    // The browser gives the focus back to the card, unless it was drawn anew: someone's change took it out of
+    // the filter, and perhaps back.
+    // Chrome leaves it in the closed window for a moment.
+    const at = document.activeElement;
+    if (at === document.body || at?.closest('dialog:not([open])')) focus(cardKey);
     if (cardId === null) return;
     // Not Back: the focus is moved here.
     led.current = null;

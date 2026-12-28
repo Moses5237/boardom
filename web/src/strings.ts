@@ -286,7 +286,7 @@ export const strings = {
   list: 'List',
   place: 'Place',
   placeOf: (n: number, of: number) => `${n} of ${of}`,
-  movedTo: (title: string, list: string) => `${title}: moved to ${list}`,
+  movedTo: (title: string, list: string) => `Moved ${title} to ${list}`,
   moved: (title: string, list: string, n: number, of: number) => `Moved ${title} to ${list}, place ${n} of ${of}`,
   statusSet: (title: string, status: string) => `${title}: ${status}`,
   undo: 'Undo',

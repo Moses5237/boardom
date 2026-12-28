@@ -101,6 +101,13 @@ test('cards are added, moved and opened as usual while a filter is on', async ({
   await button(page, 'Actions for bread').click();
   await page.getByRole('menuitem', { name: 'Move to Shop' }).click();
   await expectCards(page, 'Shop', ['bread']);
+  await button(page, 'Actions for bread').click();
+  await page.getByRole('menuitem', { name: 'Move to To do' }).click();
+  // Among hidden cards its place would say nothing.
+  await expect(page.getByText('Moved bread to To do', { exact: true })).toBeVisible();
+  await button(page, 'Actions for bread').click();
+  await page.getByRole('menuitem', { name: 'Move to Shop' }).click();
+  await expect(page.getByText('Moved bread to Shop, place 1 of 1')).toBeVisible();
   await field(page, 'Search cards').fill('eg');
   await expectCards(page, 'To do', ['eggs']);
   await expectCards(page, 'Shop', []);
