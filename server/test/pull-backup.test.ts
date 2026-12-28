@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -55,14 +64,27 @@ test('the second copy', { skip: process.platform !== 'win32' }, async (t) => {
     assert.notEqual(readFileSync(copy).length, 0);
   });
 
-  await t.test('loses its old ones even when the server is away, but never the newest', () => {
+  await t.test('is not replaced when the file on the server has changed', () => {
+    const good = readFileSync(copy);
+    writeFileSync(join(bin, 'backup'), 'SQLite form');
+    assert.deepEqual(run('-Server', 'x'), { status: 1, touched: false });
+    assert.deepEqual(readFileSync(copy), good);
+  });
+
+  await t.test('loses its old ones even when the server is away, but never the newest that opens', () => {
     writeFileSync(join(bin, 'down'), '');
-    for (const name of [old, `${old}.part`]) writeFileSync(join(folder, name), 'x');
+    const older = 'boardom-2019-01-01T03-17-00-000Z.db.enc';
+    for (const name of [old, older]) copyFileSync(copy, join(folder, name));
+    writeFileSync(join(folder, `${old}.part`), 'x');
     assert.deepEqual(run('-Server', 'x'), { status: 1, touched: false });
     assert.deepEqual(readdirSync(folder), [`${NAME}.enc`]);
-    rmSync(copy);
-    writeFileSync(join(folder, old), 'x');
+
+    for (const name of [old, older]) copyFileSync(copy, join(folder, name));
+    writeFileSync(copy, '');
     run('-Server', 'x');
-    assert.deepEqual(readdirSync(folder), [old]);
+    assert.deepEqual(readdirSync(folder), [old, `${NAME}.enc`]);
+    for (const name of [old, older]) writeFileSync(join(folder, name), 'damaged');
+    run('-Server', 'x');
+    assert.equal(readdirSync(folder).length, 3, 'with none that opens, nothing is deleted');
   });
 });

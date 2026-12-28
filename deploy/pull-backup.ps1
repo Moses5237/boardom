@@ -5,7 +5,7 @@ runs it: on another computer, or as another person, the copies can't be opened.
   powershell -File pull-backup.ps1 -Server ubuntu@<server>            fetches the newest backup
   powershell -File pull-backup.ps1 -Open <file.db.enc> -To <file.db>  opens a copy again
 
-Each run deletes copies that are 30 days old, but never the newest one.
+Each run deletes copies that are 30 days old, but never the newest one that opens.
 #>
 param(
   [string]$Server,
@@ -26,9 +26,10 @@ function Open-Copy([string]$Path) {
   # The comma keeps it an array of bytes.
   , [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($Path), $purpose, $account)
 }
-function Test-Copy([string]$Path, [string]$Hash) {
-  if (-not (Test-Path -LiteralPath $Path)) { return $false }
-  try { (Get-Sha256 (Open-Copy $Path)) -eq $Hash } catch { $false }
+# The hash of what is in a copy, or nothing when it is missing or damaged: Windows checks that it is whole.
+function Get-CopyHash([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path)) { return $null }
+  try { Get-Sha256 (Open-Copy $Path) } catch { $null }
 }
 function Invoke-Server([string]$Command) {
   $answer = & ssh -o BatchMode=yes -o ConnectTimeout=20 $Server $Command
@@ -54,13 +55,16 @@ try {
   $hash, $name = $Matches[1], $Matches[2]
   $copy = Join-Path $Folder "$name.enc"
 
-  if (-not (Test-Copy $copy $hash)) {
+  $kept = Get-CopyHash $copy
+  # A backup never changes once it is made, so then the server's is the damaged one.
+  if ($kept -and $kept -ne $hash) { throw "$name on the server is not what it was. The good copy here stays: $copy" }
+  if (-not $kept) {
     # As text, so it never lies on this disk unencrypted.
     $text = (Invoke-Server "base64 -w 0 ~/boardom-backups/$name") -join ''
     $bytes = [Convert]::FromBase64String($text)
     if ((Get-Sha256 $bytes) -ne $hash) { throw "$name did not arrive whole" }
     [IO.File]::WriteAllBytes("$copy.part", [Security.Cryptography.ProtectedData]::Protect($bytes, $purpose, $account))
-    if (-not (Test-Copy "$copy.part" $hash)) { throw "The copy of $name can't be opened again" }
+    if ((Get-CopyHash "$copy.part") -ne $hash) { throw "The copy of $name can't be opened again" }
     Move-Item -Force -LiteralPath "$copy.part" -Destination $copy
   }
   Invoke-Server 'touch ~/boardom-backups/last-pull' | Out-Null
@@ -69,6 +73,10 @@ try {
   # Also when nothing new came.
   Remove-Item -Path (Join-Path $Folder 'boardom-*.db.enc.part')
   $oldest = (Get-Date).ToUniversalTime().AddDays(-30).ToString('yyyy-MM-dd')
-  Get-ChildItem -LiteralPath $Folder -Filter 'boardom-*.db.enc' | Sort-Object Name -Descending | Select-Object -Skip 1 |
-    Where-Object { $_.Name.Substring(8, 10) -le $oldest } | Remove-Item
+  $copies = @(Get-ChildItem -LiteralPath $Folder |
+    Where-Object { $_.Name -match '^boardom-\d{4}-\d\d-\d\dT[0-9A-Z-]+\.db\.enc$' } | Sort-Object Name -Descending)
+  $good = $copies | Where-Object { Get-CopyHash $_.FullName } | Select-Object -First 1
+  if ($good) {
+    $copies | Where-Object { $_.Name -ne $good.Name -and $_.Name.Substring(8, 10) -le $oldest } | Remove-Item
+  }
 }

@@ -598,5 +598,14 @@ test('what is deleted can no longer be read in the database file', (t) => {
   db.exec('DELETE FROM boards');
   hourly();
   assert.deepEqual([found(), errors], [[false, false], []]);
+
+  // Something else reads it: said, not passed over.
+  db.exec('PRAGMA busy_timeout = 0');
+  const reader = openDb(file);
+  reader.exec('BEGIN; SELECT * FROM boards');
+  db.exec("INSERT INTO boards VALUES ('c', 'C', 0)");
+  hourly();
+  assert.equal(errors.length, 1);
+  reader.close();
   db.close();
 });

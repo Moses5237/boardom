@@ -20,9 +20,11 @@ export function keepPurged(db: Db, log: { error: (what: object, message: string)
   const run = () => {
     try {
       purge(db, Date.now());
-      db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      // Doesn't throw when something else is reading the database, such as a backup.
+      const result = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+      if (result?.['busy']) log.error({ result }, 'the log was not emptied: the database was in use');
     } catch (err) {
-      log.error({ err }, 'old rows were not purged');
+      log.error({ err }, 'old rows were not purged, or the log not emptied');
     }
   };
   run();
