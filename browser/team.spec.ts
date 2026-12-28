@@ -283,12 +283,28 @@ test('after a lost answer, a change back to the first text is sent too', async (
   await button(page, 'Cancel').click();
   await expect(comments(page).getByText('first')).toBeVisible();
   await expect(comments(page).getByText('No connection')).toBeVisible();
+  // The warning stays until the server is reached; a second Cancel looks again.
+  await edit();
+  await button(page, 'Cancel').click();
+  await expect(comments(page).getByText('No connection')).toBeVisible();
+  await page.unroute('**/comments?*');
+  await edit();
+  await button(page, 'Cancel').click();
+  await expect(comments(page).getByText('second')).toBeVisible();
+  await expect(comments(page).getByText('No connection')).toHaveCount(0);
+
+  await page.route('**/comments?*', (route) => route.abort());
+  await edit();
+  await change('first');
+  await expect(comments(page).getByText('No connection')).toBeVisible();
+  await button(page, 'Cancel').click();
+  await expect(comments(page).getByText('second')).toBeVisible();
   await page.unrouteAll();
   await edit();
   await settled(page, () => button(page, 'Save comment').click(), '/api/comments/');
   await expect(comments(page).getByText('No connection')).toHaveCount(0);
   await openCard(bob, 'milk');
-  await expect(comments(bob).getByText('first')).toBeVisible();
+  await expect(comments(bob).getByText('second')).toBeVisible();
   await button(bob, 'Close').click();
 
   await loseAnswers();

@@ -85,16 +85,23 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
     }
   }
 
+  /** Nothing is wrong with this one any more. */
+  function settle(id: string): void {
+    setFailed((now) => (now.id === id ? { id: '', text: '' } : now));
+  }
+
   /** Only this one: whatever else changed on the page meanwhile stays. */
   async function readAgain({ id, at, text }: Comment): Promise<void> {
     try {
       const { comments } = await call<CommentList>('GET', `${path}?at=${at + 1}`, undefined, userId);
       const kept = comments.find((c) => c.id === id);
-      setFailed({ id: '', text: '' });
-      setFound(
-        (now) =>
-          now && { ...now, comments: now.comments.map((c) => (kept && c.id === id && c.text === text ? kept : c)) },
-      );
+      settle(id);
+      setFound((now) => {
+        if (!now) return now;
+        // Not there: someone deleted it.
+        if (!kept) return { ...now, comments: now.comments.filter((c) => c.id !== id) };
+        return { ...now, comments: now.comments.map((c) => (c.id === id && c.text === text ? kept : c)) };
+      });
     } catch (err) {
       setFailed({ id, text: messageOf(err) });
     }
@@ -171,7 +178,6 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
               canDelete={canEdit && (isOwner || c.by?.id === userId)}
               problem={failed.id === c.id ? failed.text : ''}
               onEdit={() => {
-                setFailed({ id: '', text: '' });
                 edit(c.id, true);
               }}
               onDelete={() => {
@@ -186,6 +192,7 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
                   submit={strings.saveComment}
                   onSend={async (text) => {
                     await call('PATCH', `comments/${c.id}`, { text }, userId);
+                    settle(c.id);
                     setFound(
                       (now) =>
                         now && {
@@ -198,7 +205,8 @@ export function Comments({ store, cardId, canEdit, isOwner }: CommentsProps) {
                   }}
                   onDone={(stayed, unsure) => {
                     edit(c.id, false);
-                    if (unsure) void readAgain(c);
+                    // Also when it could not be read after an earlier Cancel.
+                    if (unsure || failed.id === c.id) void readAgain(c);
                     if (stayed) focusOn(c.id);
                   }}
                 />
