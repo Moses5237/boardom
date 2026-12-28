@@ -206,7 +206,8 @@ test('a card deleted during a break still shows what was typed on it', async ({ 
   await expect(gone.getByText('Half written')).toBeVisible();
   await button(bob, 'Close').click();
   await expect(gone).toHaveCount(0);
-  expect(await bob.evaluate(() => Object.keys(sessionStorage).length)).toBe(0);
+  // The browser says that the window closed a moment after it is off the page.
+  await expect.poll(() => bob.evaluate(() => Object.keys(sessionStorage).length)).toBe(0);
 });
 
 test('when someone deletes the list, what was typed there is not lost without a word', async ({ page }) => {
