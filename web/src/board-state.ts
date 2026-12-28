@@ -55,8 +55,9 @@ function storeOf(id: string, userId: string): BoardStore {
       userId,
       (method, path, body) => call(method, path, body, userId),
       (board) => {
-        // What was typed for a card that is gone can't be reached any more.
-        const cards = new Set(board?.lists.flatMap((l) => l.cards.map((c) => c.id)));
+        // What was typed for a card that is gone can't be reached any more. When the whole board is gone,
+        // its page still shows it.
+        const cards = new Set(board.lists.flatMap((l) => l.cards.map((c) => c.id)));
         for (const cardId of draftsOn(userId, id)) if (!cards.has(cardId)) keepDraft(userId, id, cardId, null);
       },
     );

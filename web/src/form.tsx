@@ -90,6 +90,8 @@ export function CodeField({ digits }: { digits: boolean }) {
 
 interface FormProps {
   submit: string;
+  /** Nothing to send yet, so no button. */
+  idle?: boolean;
   /** What it does cannot be undone. */
   danger?: boolean;
   /** Gets the fields by name. What it throws is shown above the button; after a success they are emptied. */
@@ -97,7 +99,7 @@ interface FormProps {
   children: ReactNode;
 }
 
-export function Form({ submit, danger = false, onSubmit, children }: FormProps) {
+export function Form({ submit, idle = false, danger = false, onSubmit, children }: FormProps) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const sending = useRef(false);
@@ -134,9 +136,11 @@ export function Form({ submit, danger = false, onSubmit, children }: FormProps) 
         {problem}
       </p>
       {/* Not `disabled`, which would take the focus away from it. */}
-      <button type="submit" className={danger ? 'danger' : undefined} aria-disabled={busy}>
-        {submit}
-      </button>
+      {!idle && (
+        <button type="submit" className={danger ? 'danger' : undefined} aria-disabled={busy}>
+          {submit}
+        </button>
+      )}
     </form>
   );
 }

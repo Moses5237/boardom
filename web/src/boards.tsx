@@ -16,7 +16,7 @@ export function Boards({ boards, problem, load }: MyBoards) {
 
   return (
     <Page title={strings.boards} className="overview">
-      <Invites />
+      <Invites onAnswered={load} />
       {problem && (
         <>
           <p role="alert" className="problem">

@@ -222,5 +222,5 @@ export type InviteRequest = PendingInvite;
 
 /** GET /api/invites: those for the person asking. POST /api/invites/:id/accept answers with a BoardSummary. */
 export interface InviteList {
-  invites: { id: string; board: string; inviter: string; role: PendingInvite['role'] }[];
+  invites: { id: string; board: string; inviter: string; inviterEmail: string; role: PendingInvite['role'] }[];
 }

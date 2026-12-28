@@ -114,7 +114,8 @@ export const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX checklist_items_card ON checklist_items(card_id, position);
   `,
-  // 4: invites. Accepting, declining and cancelling delete the row, so a used one can't be used again.
+  // 4: invites. Declining and cancelling delete the row. An accepted one stays until it expires, so that
+  // accepting again after a lost answer gives the same answer.
   `
   CREATE TABLE invites (
     id         TEXT PRIMARY KEY,
@@ -124,6 +125,7 @@ export const MIGRATIONS: readonly string[] = [
     inviter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
+    accepted   INTEGER NOT NULL DEFAULT 0 CHECK (accepted IN (0, 1)),
     UNIQUE (board_id, email)
   ) STRICT;
   CREATE INDEX invites_email ON invites(email);

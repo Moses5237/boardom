@@ -37,7 +37,7 @@ test('someone invited joins and edits; made a viewer, they only look; removed, t
   await invite(page, 'Can edit');
   await checkAccessible(page);
   await bob.reload();
-  await expect(bob.getByText('From Ada')).toBeVisible();
+  await expect(bob.getByText('From Ada (ada@example.org)')).toBeVisible();
   await checkAccessible(bob);
   await join();
   await quickAdd(bob, 'Add card to Shop', 'cheese');
@@ -62,7 +62,7 @@ test('someone invited joins and edits; made a viewer, they only look; removed, t
   await button(page, 'Remove').click();
   await expect(page.getByText('bob@example.org')).toHaveCount(0);
   await bob.reload();
-  await expect(bob.getByText('Board not found.')).toBeVisible();
+  await expect(bob.getByText('Board not found')).toBeVisible();
 });
 
 test('an invite can be declined, or taken back before it is answered', async ({ page }) => {
@@ -79,7 +79,7 @@ test('an invite can be declined, or taken back before it is answered', async ({ 
   await button(page, 'Remove bob@example.org').click();
   await expect(button(page, 'Remove bob@example.org')).toHaveCount(0);
   await button(bob, 'Join Home').click();
-  await expect(bob.getByRole('alert').filter({ hasText: 'Not found.' })).toBeVisible();
+  await expect(bob.getByRole('alert').filter({ hasText: 'Not found' })).toBeVisible();
   await expect(button(bob, 'Join Home')).toHaveCount(0);
 });
 
@@ -88,12 +88,12 @@ test('people can leave, but a board keeps an owner', async ({ page }) => {
   await join();
   await button(page, 'Leave board').click();
   await button(page, 'Leave').click();
-  await expect(page.getByText('A board needs an owner.')).toBeVisible();
+  await expect(page.getByText('A board needs an owner.')).toBeInViewport();
   await button(bob, 'Members').click();
   await button(bob, 'Leave board').click();
   await button(bob, 'Leave').click();
   await expect(heading(bob, 'Boards')).toBeVisible();
-  await expect(bob.getByText('No boards yet.')).toBeVisible();
+  await expect(bob.getByText('No boards yet')).toBeVisible();
 });
 
 test('a description someone was typing is still there when they may only view', async ({ page }) => {
@@ -113,4 +113,66 @@ test('a description someone was typing is still there when they may only view', 
   await expect(bob.getByText('two bottles')).toBeVisible();
   await button(bob, 'Discard my text').click();
   await expect(bob.getByText('two bottles')).toHaveCount(0);
+});
+
+test('an owner who is made an editor by another owner loses the buttons of one', async ({ page }) => {
+  await invite(page, 'Can edit');
+  await join();
+  await page.reload();
+  await button(page, 'Members').click();
+  await field(page, 'Role of Bob').selectOption('Owner');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await bob.reload();
+  await button(bob, 'Members').click();
+  await expect(button(bob, 'Invite')).toBeVisible();
+  await field(page, 'Role of Bob').selectOption('Can edit');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await field(bob, 'Role of Ada').selectOption('Can view');
+  await expect(bob.getByText('Only an owner can do that')).toBeVisible();
+  await expect(button(bob, 'Invite')).toHaveCount(0);
+  await button(bob, 'Close').click();
+  await expect(button(bob, 'Board settings')).toHaveCount(0);
+
+  await field(page, 'Role of Ada').selectOption('Can view');
+  await expect(page.getByText('You won’t be an owner any more')).toBeVisible();
+  await button(page, 'Cancel').click();
+  await expect(field(page, 'Role of Ada')).toHaveValue('owner');
+});
+
+test('someone who is removed can still copy what they had not saved', async ({ page }) => {
+  await invite(page, 'Can edit');
+  await join();
+  await button(bob, 'milk').click();
+  await field(bob, 'Description').fill('two bottles');
+  await page.reload();
+  await button(page, 'Members').click();
+  await button(page, 'Remove Bob').click();
+  await button(page, 'Remove').click();
+  await expect(page.getByText('bob@example.org')).toHaveCount(0);
+  await button(bob, 'Save description').click();
+  await expect(bob.getByText('Board not found')).toBeVisible();
+  await expect(bob.getByText('two bottles')).toBeVisible();
+  await button(bob, 'Discard my text').click();
+  await expect(bob.getByText('two bottles')).toHaveCount(0);
+});
+
+test('joining works again after a lost answer, and leaving takes unsaved text along', async ({ page }) => {
+  await invite(page, 'Can edit');
+  await bob.reload();
+  await bob.route('**/accept', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await button(bob, 'Join Home').click();
+  await expect(bob.getByRole('alert').filter({ hasText: 'No connection' })).toBeVisible();
+  await bob.getByRole('main').getByRole('listitem').getByRole('link', { name: 'Home' }).click();
+  await button(bob, 'milk').click();
+  await field(bob, 'Description').fill('two bottles');
+  await button(bob, 'Close').click();
+  await button(bob, 'Members').click();
+  await button(bob, 'Leave board').click();
+  await expect(bob.getByText('Text you haven’t saved will be lost.')).toBeVisible();
+  await button(bob, 'Leave').click();
+  await expect(bob.getByText('No boards yet')).toBeVisible();
+  expect(await bob.evaluate(() => Object.keys(sessionStorage).length)).toBe(0);
 });

@@ -31,7 +31,7 @@ test('lists, cards and their status are still there after a reload', async ({ pa
   await makeBoard(page);
   await expect(status(page, 'milk')).toHaveValue('waiting');
   await settled(page, () => status(page, 'milk').selectOption('done'), '/api/cards/');
-  await expect(page.getByText('milk: Done.')).toBeVisible();
+  await expect(page.getByText('milk: Done')).toBeVisible();
   await page.reload();
   await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
   await expect(status(page, 'milk')).toHaveValue('done');
@@ -51,7 +51,7 @@ test('cards are dragged within a list and to another, and stay there', async ({ 
   await settled(page, () => card(page, 'milk').dragTo(list(page, 'Shop')), '/move');
   await expectCards(page, 'To do', ['eggs', 'bread']);
   await expectCards(page, 'Shop', ['milk']);
-  await expect(page.getByText('Moved milk to Shop, place 1 of 1.')).toBeVisible();
+  await expect(page.getByText('Moved milk to Shop, place 1 of 1')).toBeVisible();
   await page.reload();
   await expectCards(page, 'To do', ['eggs', 'bread']);
   await expectCards(page, 'Shop', ['milk']);
@@ -82,7 +82,7 @@ test('a card is moved with the keyboard alone, and the move undone with Ctrl+Z',
   await expect(button(page, 'bread')).toBeFocused();
   await expect(button(page, 'Undo')).toBeVisible();
   await page.keyboard.press('Control+z');
-  await expect(page.getByText('Undone.')).toBeVisible();
+  await expect(page.getByText('Undone')).toBeVisible();
   await expect(button(page, 'bread')).toBeFocused();
   await page.reload();
   await expectCards(page, 'To do', ['milk', 'bread', 'eggs']);
@@ -93,7 +93,7 @@ test('the focus stays by the card after renaming, deleting and cancelling', asyn
   await button(page, 'bread').click();
   await field(page, 'Title').fill('   ');
   await button(page, 'Save').click();
-  await expect(page.getByText('Enter a title.')).toBeVisible();
+  await expect(page.getByText('Enter a title')).toBeVisible();
   await field(page, 'Title').fill('rolls');
   await button(page, 'Save').click();
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -150,11 +150,11 @@ test('changes made while the connection is down are kept, and all sent by Try ag
   await page.route('**/api/**', (route) => route.abort());
   for (const title of ['cheese', 'jam', 'tea']) await quickAdd(page, 'Add card to Shop', title);
   await status(page, 'milk').selectOption('done');
-  await expect(page.getByText('4 changes are not saved yet.')).toBeVisible();
+  await expect(page.getByText('4 changes not saved yet')).toBeVisible();
   // Going elsewhere in the app and back loses nothing, and logging out waits.
   await page.getByRole('link', { name: 'Account' }).click();
   await button(page, 'Log out').click();
-  await expect(page.getByText('Some changes are not saved yet.')).toBeVisible();
+  await expect(page.getByText('Some changes aren’t saved yet.')).toBeVisible();
   await page.goBack();
   await expectCards(page, 'Shop', ['cheese', 'jam', 'tea']);
   await page.unroute('**/api/**');
@@ -178,7 +178,7 @@ test('renaming, ordering and deleting lists; deleting asks and says how many car
 
   await button(page, 'Settings for list To do').click();
   await button(page, 'Delete list').click();
-  await expect(page.getByText('Delete list “To do” and its 3 cards? This cannot be undone.')).toBeVisible();
+  await expect(page.getByText('Delete “To do” and its 3 cards? This can’t be undone.')).toBeVisible();
   await expect(button(page, 'Cancel')).toBeFocused();
   await button(page, 'Cancel').click();
   await button(page, 'Delete list').click();
@@ -192,9 +192,9 @@ test('a deleted board is gone from the list, and its address says so', async ({ 
   await button(page, 'Board settings').click();
   await button(page, 'Delete board').click();
   await button(page, 'Delete').click();
-  await expect(page.getByText('No boards yet.')).toBeVisible();
+  await expect(page.getByText('No boards yet')).toBeVisible();
   await page.goto(address);
-  await expect(page.getByText('Board not found.')).toBeVisible();
+  await expect(page.getByText('Board not found')).toBeVisible();
 });
 
 test('the boards, a board and its dialogs pass the accessibility rules on a small phone', async ({ page }) => {
@@ -202,7 +202,7 @@ test('the boards, a board and its dialogs pass the accessibility rules on a smal
   await checkAccessible(page);
   await makeBoard(page);
   await status(page, 'milk').selectOption('done');
-  await expect(page.getByText('milk: Done.')).toBeVisible();
+  await expect(page.getByText('milk: Done')).toBeVisible();
   await checkAccessible(page);
   await button(page, 'eggs').click();
   await checkAccessible(page);
@@ -217,7 +217,7 @@ test('a card whose answer was lost is not made twice by Try again', async ({ pag
     await route.abort();
   });
   await quickAdd(page, 'Add card to Shop', 'cheese');
-  await expect(page.getByText('1 change is not saved yet.')).toBeVisible();
+  await expect(page.getByText('1 change not saved yet')).toBeVisible();
   await page.unroute('**/api/lists/*/cards');
   await settled(page, () => button(page, 'Try again').click(), '/cards');
   await page.reload();
@@ -244,7 +244,7 @@ test('unsent changes survive a log-out in another tab, and go out when the same 
   await other.goto(`${server.origin}/account`);
   await page.route('**/api/**', (route) => route.abort());
   await quickAdd(page, 'Add card to Shop', 'cheese');
-  await expect(page.getByText('1 change is not saved yet.')).toBeVisible();
+  await expect(page.getByText('1 change not saved yet')).toBeVisible();
   await button(other, 'Log out').click();
   await expect(heading(page, 'Log in')).toBeVisible();
   await page.unroute('**/api/**');
@@ -266,7 +266,7 @@ test('a delete whose answer was lost is taken as done by Try again', async ({ pa
   await button(page, 'bread').click();
   await button(page, 'Delete card').click();
   await button(page, 'Delete').click();
-  await expect(page.getByText('1 change is not saved yet.')).toBeVisible();
+  await expect(page.getByText('1 change not saved yet')).toBeVisible();
   await page.unroute('**/api/cards/*');
   await button(page, 'Try again').click();
   await expect(page.getByText('not saved yet')).toBeHidden();
@@ -289,7 +289,7 @@ test('Undo pressed twice undoes once', async ({ page }) => {
   });
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
-  await expect(page.getByText('Undone.')).toBeVisible();
+  await expect(page.getByText('Undone')).toBeVisible();
   await settled(page, () => status(page, 'bread').selectOption('done'), '/api/cards/');
   await expect(status(page, 'milk')).toHaveValue('waiting');
   expect(sent).toBe(2);
@@ -315,7 +315,7 @@ test('the menu of a card moves and deletes it, by mouse and by keyboard', async 
   await menu.press('Enter');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Delete card “milk”? This cannot be undone.')).toBeVisible();
+  await expect(page.getByText('Delete “milk”? This can’t be undone.')).toBeVisible();
   await button(page, 'Cancel').click();
   await expectCards(page, 'To do', ['milk', 'eggs']);
   await menu.click();

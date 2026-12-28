@@ -39,7 +39,7 @@ export function fail(reply: FastifyReply, status: number, error: string, message
 export function signedIn(ctx: Ctx, req: FastifyRequest): SignedIn {
   const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
   const who = token && readAccess(ctx.db, ctx.config.secret, token, ctx.now());
-  if (!who) throw new Refusal(401, 'signed_out', 'Log in again.');
+  if (!who) throw new Refusal(401, 'signed_out', 'Log in again');
   return who;
 }
 

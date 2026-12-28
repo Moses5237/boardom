@@ -941,6 +941,13 @@ select.status {
   appearance: none;
 }
 
+/* Below 16px an iPhone zooms in when it is pressed. */
+@media (pointer: coarse) {
+  select.status {
+    font-size: 1rem;
+  }
+}
+
 select.status:hover {
   text-decoration: underline;
 }

@@ -11,6 +11,8 @@ import { CardDialog } from './card-dialog.tsx';
 import { CardFacts } from './card-facts.tsx';
 import { useCardDrops, useDraggableCard, useDroppableList } from './drag.ts';
 import type { Drop } from './drag.ts';
+import { LeftDraft } from './description.tsx';
+import { draftsOn, dropDraftsOn } from './drafts.ts';
 import { ConfirmDialog } from './dialog.tsx';
 import { Link, Page } from './form.tsx';
 import { Icon } from './icons.tsx';
@@ -24,6 +26,9 @@ import { QuickAdd } from './quick-add.tsx';
 import { StatusSelect } from './status.tsx';
 import { strings } from './strings.ts';
 import { tintOf } from './tint.ts';
+
+/** How many lists a card's menu names. */
+const MENU_LISTS = 5;
 
 /** Moves the focus once a change is drawn: to the element with that `data-focus`, or else the heading. */
 function useFocusAfterDrawing(): (key: string) => void {
@@ -84,6 +89,12 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
     return (
       <Page title={strings.boards}>
         <p role="alert">{strings.boardGone}</p>
+        {refused.map((text, i) => (
+          <p key={i}>{text}</p>
+        ))}
+        {draftsOn(userId, id).map((cardId) => (
+          <LeftDraft key={cardId} store={store} cardId={cardId} />
+        ))}
         <Link to="/">{strings.boards}</Link>
       </Page>
     );
@@ -237,9 +248,12 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
       )}
       {members && (
         <MembersDialog
-          {...{ boardId: id, userId, isOwner: board.role === 'owner' }}
-          onOwnRole={() => void store.load()}
+          {...{ boardId: id, userId, role: board.role }}
+          hasDrafts={draftsOn(userId, id).length > 0}
+          onStale={() => void store.load()}
+          onLeave={() => store.finish()}
           onLeft={() => {
+            dropDraftsOn(userId, id);
             forgetBoard(id);
             go('/', 'replace');
           }}
@@ -248,7 +262,7 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
           }}
         />
       )}
-      {labels && (
+      {labels && canEdit && (
         <LabelsDialog
           {...{ board, actions }}
           onClose={() => {
@@ -256,7 +270,7 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
           }}
         />
       )}
-      {settings && (
+      {settings && board.role === 'owner' && (
         <BoardDialog
           title={board.title}
           actions={actions}
@@ -331,7 +345,7 @@ function ListColumn({ list, labels, index, count, others, canEdit, actions, onOp
           onAdd={(title) => actions.addCard(list.id, title)}
         />
       )}
-      {settings && (
+      {settings && canEdit && (
         <ListDialog
           {...{ list, index, count, actions }}
           onClose={() => {
@@ -376,14 +390,17 @@ function CardFace({ card, labels, others, marked, canEdit, actions, onOpen, onDe
             label={strings.cardMenu(card.title)}
             items={[
               { text: strings.open, icon: 'open', run: open },
-              ...others.map((l) => ({
-                text: strings.moveTo(l.title),
-                icon: 'move' as const,
-                key: l.id,
-                run: () => {
-                  actions.moveCard(card.id, l.id, l.cards.length);
-                },
-              })),
+              // More would not fit: the card's window has them all.
+              ...(others.length > MENU_LISTS
+                ? [{ text: strings.moveOn, icon: 'move' as const, run: open }]
+                : others.map((l) => ({
+                    text: strings.moveTo(l.title),
+                    icon: 'move' as const,
+                    key: l.id,
+                    run: () => {
+                      actions.moveCard(card.id, l.id, l.cards.length);
+                    },
+                  }))),
               {
                 text: strings.deleteCard,
                 icon: 'bin',

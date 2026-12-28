@@ -25,7 +25,7 @@ export const resetCode = (code: string): Mail => ({
 
 export const passwordChanged = (origin: string): Mail => ({
   subject: 'Your Boardom password was changed',
-  text: `Your password was changed, and your other browsers were logged out.\n\nIf it was not you, set a new one now: ${origin}/forgot\n`,
+  text: `Your password was changed, and your other devices were logged out.\n\nIf it was not you, set a new one now: ${origin}/forgot\n`,
 });
 
 export const accountDeleted: Mail = {

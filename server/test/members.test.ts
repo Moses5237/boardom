@@ -27,13 +27,20 @@ test('an invited person sees who asks and for what, accepts, and is on the board
   const board = await ada.make('boards', 'Home');
   const { id, status } = await invite(ada, board, 'bob');
   assert.equal(status, 201);
-  assert.deepEqual(await waiting(bob), [{ id, board: 'Home', inviter: 'ada', role: 'editor' }]);
+  assert.deepEqual(await waiting(bob), [
+    { id, board: 'Home', inviter: 'ada', inviterEmail: 'ada@example.org', role: 'editor' },
+  ]);
   assert.equal((await bob.send('GET', `boards/${board}`)).status, 404, 'not before accepting');
   const accepted = await bob.send<BoardSummary>('POST', `invites/${id}/accept`);
   assert.deepEqual(accepted, { status: 200, body: { id: board, title: 'Home', role: 'editor' } });
   assert.equal(await members(bob, board), 'ada:owner bob:editor');
   assert.deepEqual(await waiting(bob), []);
-  assert.equal((await bob.send('POST', `invites/${id}/accept`)).status, 404, 'it works once');
+  assert.deepEqual(await bob.send('POST', `invites/${id}/accept`), accepted, 'again, after a lost answer');
+  assert.equal((await bob.send('POST', `invites/${id}/decline`)).status, 404);
+  assert.deepEqual((await ada.send<Members>('GET', `boards/${board}/members`)).body.invites, []);
+  await ada.send('DELETE', `boards/${board}/members/${bob.id}`);
+  assert.equal((await bob.send('POST', `invites/${id}/accept`)).status, 404, 'it does not let them back in');
+  assert.equal((await invite(ada, board, 'bob')).status, 201);
 });
 
 test('a declined, cancelled or expired invite lets nobody in, and the address can be invited again', async (t) => {
@@ -155,7 +162,8 @@ test('the invites of an owner who is one no longer stop working', async (t) => {
     const [ada, mallory, friend] = [person('ada'), person('mallory'), person('friend')];
     const board = await ada.make('boards', 'Home');
     join(board, mallory.id, 'owner');
-    const { id } = await invite(mallory, board, 'friend');
+    const { id, status } = await invite(mallory, board, 'friend');
+    assert.deepEqual([status, (await waiting(friend)).length], [201, 1]);
     const url = `boards/${board}/members/${mallory.id}`;
     await (change === 'demoted' ? ada.send('PATCH', url, { role: 'viewer' }) : ada.send('DELETE', url));
     assert.equal((await friend.send('POST', `invites/${id}/accept`)).status, 404, change);

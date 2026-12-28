@@ -263,7 +263,7 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
       const { boardId } = access(ctx, req, 'card', id, 'editor');
       const { listId } = req.body;
       // Only within its board: moving to another would need a role there as well.
-      if (boardOf(db, 'list', listId) !== boardId) throw new Refusal(404, 'list_gone', 'That list is gone.');
+      if (boardOf(db, 'list', listId) !== boardId) throw new Refusal(404, 'list_gone', 'That list was deleted');
       return tx(db, () => {
         const { list_id: from } = db.prepare('SELECT list_id FROM cards WHERE id = ?').get(id) as { list_id: string };
         if (from !== listId) refuseFullList(listId);

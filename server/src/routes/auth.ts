@@ -46,7 +46,7 @@ const body = (properties: Record<string, object>) => ({
   schema: { body: { type: 'object', properties, required: Object.keys(properties) } },
 });
 
-const badCode = () => new Refusal(400, 'bad_code', 'That code is wrong or has expired.');
+const badCode = () => new Refusal(400, 'bad_code', 'Wrong or expired code');
 
 interface UserRow {
   id: string;
@@ -86,7 +86,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
   }
 
   function refuseIfClosed(): void {
-    if (!config.signup) throw new Refusal(403, 'signup_closed', 'Boardom is not taking new accounts yet.');
+    if (!config.signup) throw new Refusal(403, 'signup_closed', 'Sign-up is closed');
   }
 
   app.post<{ Body: SignupRequest }>(
@@ -97,7 +97,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       const address = readEmail(req.body.email);
       refuseWeak(req.body.password, address);
       const fullName = oneLine(req.body.name);
-      if (!fullName) throw new Refusal(400, 'bad_name', 'Enter your name.');
+      if (!fullName) throw new Refusal(400, 'bad_name', 'Enter your name');
       limitNetwork(req);
       refuseIfBusy();
       limitMail('signup', address);
@@ -147,7 +147,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
       refuseIfBusy();
       refuseFor(loginWait(db, secret, who, ctx.now()));
       const right = await checkPassword(req.body.password, stored);
-      if (!row || !right) throw new Refusal(401, 'bad_login', 'The email or password is wrong.');
+      if (!row || !right) throw new Refusal(401, 'bad_login', 'Wrong email or password');
       const stronger = needsRehash(row.password_hash)
         ? await ctx.hash(req.body.password).catch((err: unknown) => {
             // The next log in can do it.
@@ -164,7 +164,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         clearLoginWait(db, secret, who);
         return startSession(db, secret, { id: row.id, email: row.email, name: row.name }, ctx.now());
       });
-      if (!issued) throw new Refusal(401, 'bad_login', 'The email or password is wrong.');
+      if (!issued) throw new Refusal(401, 'bad_login', 'Wrong email or password');
       return signIn(reply, issued);
     },
   );
@@ -178,7 +178,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     }
     if (result?.reused) req.log.warn('a used refresh token came back: its session is ended');
     clearCookies(reply);
-    throw new Refusal(401, 'signed_out', 'Log in again.');
+    throw new Refusal(401, 'signed_out', 'Log in again');
   });
 
   // Works without an access token, which may have expired, and says yes when already logged out.
@@ -236,7 +236,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     },
   );
 
-  const wrongPassword = () => new Refusal(400, 'wrong_password', 'The current password is wrong.');
+  const wrongPassword = () => new Refusal(400, 'wrong_password', 'Wrong password');
 
   /** For what a stolen session alone must not do. */
   async function askPassword(user: User, sessionId: string, given: string): Promise<UserRow> {
@@ -296,7 +296,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
         throw new Refusal(
           409,
           'sole_owner',
-          `Other people are on “${stuck.title}”, and you are its only owner. Make someone else an owner, or delete that board, first.`,
+          `You’re the only owner of “${stuck.title}”. Make someone else an owner, or delete the board.`,
         );
       }
       db.prepare(

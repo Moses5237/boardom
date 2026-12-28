@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { Actions } from './board-actions.ts';
 import type { Board, Card, List } from './board-changes.ts';
 import type { BoardStore } from './board-store.ts';
@@ -7,7 +7,6 @@ import { Checklist } from './checklist.tsx';
 import { DescriptionForm, LeftDraft } from './description.tsx';
 import { DeleteButton, Dialog } from './dialog.tsx';
 import { places, Select, TitleForm } from './dialog-parts.tsx';
-import { Field, Form } from './form.tsx';
 import { LabelPicker } from './labels.tsx';
 import { StatusSelect } from './status.tsx';
 import { strings } from './strings.ts';
@@ -44,9 +43,6 @@ export function CardDialog(props: CardDialogProps) {
         canEdit ? (
           <div className="columns">
             <div>
-              {details && <DescriptionForm {...{ store, details }} cardId={card.id} />}
-              {reading}
-              {details && <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />}
               <TitleForm
                 title={card.title}
                 close={close}
@@ -54,6 +50,9 @@ export function CardDialog(props: CardDialogProps) {
                   actions.renameCard(card, title);
                 }}
               />
+              {details && <DescriptionForm {...{ store, details }} cardId={card.id} />}
+              {reading}
+              {details && <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />}
             </div>
             <div className="side">
               <section aria-label={strings.statusTitle}>
@@ -104,28 +103,33 @@ export function CardDialog(props: CardDialogProps) {
   );
 }
 
+/** Saved once a whole date is there: typed or picked. */
 function DueForm({ card, actions }: { card: Card; actions: Actions }) {
+  const id = useId();
+  const [typed, setTyped] = useState<string | null>(null);
   return (
     <section aria-label={strings.dueDate}>
-      <Form
-        // Starts again from the date there is now.
-        key={card.due}
-        submit={strings.saveDate}
-        onSubmit={(field) => {
-          actions.setDue(card, field('due'));
-          return Promise.resolve();
-        }}
-      >
-        <Field
-          label={strings.dueDate}
-          name="due"
+      <div className="field">
+        <label htmlFor={id}>{strings.dueDate}</label>
+        <input
+          id={id}
           type="date"
           min="1900-01-01"
           max="9999-12-31"
-          defaultValue={card.due ?? undefined}
+          value={typed ?? card.due ?? ''}
           data-focus="due"
+          onChange={(e) => {
+            const { value, validity } = e.target;
+            // Half a date reads as none, and a year being typed as one long ago.
+            const whole = value !== '' && validity.valid;
+            setTyped(whole ? null : value);
+            if (whole && value !== card.due) actions.setDue(card, value);
+          }}
+          onBlur={() => {
+            setTyped(null);
+          }}
         />
-      </Form>
+      </div>
       <p className="facts">{card.due ? <Due card={card} /> : strings.noDate}</p>
       {card.due && (
         <button

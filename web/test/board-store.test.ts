@@ -116,16 +116,16 @@ test('an answer from before a saved change does not hide it', async () => {
 });
 
 test('a board that is gone ends what was waiting, and says so', async () => {
-  const { store, loaded, next, open, add } = setUp();
+  const { store, next, open, add } = setUp();
   await open();
   const one = add('one');
   const sending = await next('POST one');
   void store.load();
   await (await next('GET boards/board')).refuse('not_found');
   assert.deepEqual([store.state.gone, store.state.board, await one], [true, null, false]);
-  assert.equal(loaded.at(-1), null);
   await sending.refuse('offline');
   assert.equal(store.state.problem, '');
+  assert.equal(store.state.refused.length, 1, 'what was not saved is named');
 });
 
 test('a card deleted somewhere else is missing from what is told; one not saved yet is not', async () => {

@@ -110,12 +110,13 @@ export function DeleteButton({ label, name, question, confirm = strings.delete, 
 interface ConfirmProps {
   title: string;
   question: string;
+  confirm?: string;
   onDelete: () => void;
   onClose: () => void;
 }
 
-/** Asks before deleting something from a menu. */
-export function ConfirmDialog({ title, question, onDelete, onClose }: ConfirmProps) {
+/** Asks before something that can't be undone. */
+export function ConfirmDialog({ title, question, confirm = strings.delete, onDelete, onClose }: ConfirmProps) {
   const id = useId();
   return (
     <Dialog title={title} describedBy={id} onClose={onClose}>
@@ -134,7 +135,7 @@ export function ConfirmDialog({ title, question, onDelete, onClose }: ConfirmPro
                 onDelete();
               }}
             >
-              {strings.delete}
+              {confirm}
             </button>
           </div>
         </>

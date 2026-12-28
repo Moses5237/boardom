@@ -33,7 +33,7 @@ export interface ById {
 
 export function readTitle(raw: string): string {
   const clean = oneLine(raw);
-  if (!clean) throw new Refusal(400, 'bad_title', 'Enter a title.');
+  if (!clean) throw new Refusal(400, 'bad_title', 'Enter a title');
   return clean;
 }
 
@@ -42,14 +42,15 @@ const EMAIL = /^[!-~]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$/;
 const NOT_IN_EMAIL = /[<>()[\]\\,;:"]|@.*@/;
 
 export function readEmail(raw: string): string {
-  if (!EMAIL.test(raw) || NOT_IN_EMAIL.test(raw)) throw new Refusal(400, 'bad_email', 'Enter a full email address.');
+  if (!EMAIL.test(raw) || NOT_IN_EMAIL.test(raw))
+    throw new Refusal(400, 'bad_email', 'Enter an email address, such as name@example.com');
   return raw.toLowerCase();
 }
 
 export const full = (what: string, max: number, of: string) =>
-  new Refusal(409, 'full', `${what} can hold ${max} ${of} at most.`);
+  new Refusal(409, 'full', `${what} can have up to ${max} ${of}`);
 /** The id belongs to something else. A browser that makes its ids at random never gets here. */
-export const taken = () => new Refusal(409, 'id_taken', 'That could not be added. Try again.');
+export const taken = () => new Refusal(409, 'id_taken', 'Couldn’t add that. Try again.');
 
 export const done = (reply: FastifyReply) => reply.code(204).send();
 
@@ -59,7 +60,7 @@ export function countersOn({ db, config, now }: Ctx) {
     /** Only for what is really made: sending again what was saved is never refused. A refusal rolls back,
      *  its own count too, so the count stays at the limit. */
     limitCreates: (userId: string) => {
-      refuseFor(overLimit(db, config.secret, CREATES, userId, now()), 'That was a lot in one hour.');
+      refuseFor(overLimit(db, config.secret, CREATES, userId, now()), 'Too many changes.');
     },
   };
 }

@@ -45,8 +45,8 @@ export class BoardStore {
   readonly userId: string;
   readonly id: string;
   private readonly request: Request;
-  /** Told of each board that was read, with what is still to be saved; null when it is gone. */
-  private readonly onLoaded: (board: Board | null) => void;
+  /** Told of each board that was read, with what is still to be saved. */
+  private readonly onLoaded: (board: Board) => void;
   private readonly watchers = new Set<() => void>();
   /** What the server has. */
   private saved: Board | null = null;
@@ -58,7 +58,7 @@ export class BoardStore {
   private sent = 0;
   private closed = false;
 
-  constructor(id: string, userId: string, request: Request, onLoaded: (board: Board | null) => void) {
+  constructor(id: string, userId: string, request: Request, onLoaded: (board: Board) => void) {
     this.id = id;
     this.userId = userId;
     this.request = request;
@@ -127,9 +127,9 @@ export class BoardStore {
         return;
       }
       this.saved = null;
+      const lost = this.waiting.map((change) => strings.notSaved(change.label, strings.boardGone));
       this.giveUp();
-      this.show({ gone: true });
-      this.onLoaded(null);
+      this.show({ gone: true, refused: [...this.state.refused, ...lost] });
     }
   }
 

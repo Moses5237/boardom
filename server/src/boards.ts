@@ -46,7 +46,13 @@ export function access(ctx: Ctx, req: FastifyRequest, kind: keyof typeof BOARD_O
   const boardId = boardOf(ctx.db, kind, id);
   const role = boardId && roleOn(ctx.db, boardId, userId);
   if (!role) throw notFound();
-  if (RANK[role] < RANK[least]) throw new Refusal(403, 'forbidden', 'Your role on this board does not allow that.');
+  if (RANK[role] < RANK[least]) {
+    throw new Refusal(
+      403,
+      'forbidden',
+      least === 'owner' ? 'Only an owner can do that' : 'You can only view this board',
+    );
+  }
   return { userId, boardId, role };
 }
 

@@ -13,13 +13,15 @@ interface DescriptionProps {
   details: CardDetails;
 }
 
+const RELOAD = new Set(['conflict', 'forbidden', 'not_found']);
+
 /** What someone typed before they could only view the board: they can still copy it. */
-export function LeftDraft({ store, cardId }: { store: BoardStore; cardId: string }) {
+export function LeftDraft({ store, cardId }: { store: Pick<BoardStore, 'id' | 'userId'>; cardId: string }) {
   const [draft, setDraft] = useState(() => readDraft(store.userId, store.id, cardId));
   if (!draft) return null;
   return (
-    <section aria-label={strings.draftKept}>
-      <h3>{strings.draftKept}</h3>
+    <section aria-label={strings.unsavedText}>
+      <h3>{strings.unsavedText}</h3>
       <p className="text">{draft.text}</p>
       <button
         type="button"
@@ -69,8 +71,8 @@ export function DescriptionForm({ store, cardId, details }: DescriptionProps) {
       keep(now.text === draft.text ? null : { text: now.text, revision: kept.revision });
     } catch (err) {
       setProblem(err instanceof CallError ? err.message : strings.unexpected);
-      // Brings the newer text, to show beside this one.
-      if (err instanceof CallError && err.code === 'conflict') await store.load();
+      // Brings the newer text, to show beside this one, or what they may still do here.
+      if (err instanceof CallError && RELOAD.has(err.code)) await store.load();
     } finally {
       setBusy(false);
       box.current?.focus();

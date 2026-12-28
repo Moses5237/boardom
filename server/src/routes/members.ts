@@ -36,7 +36,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { db } = ctx;
   const { count } = countersOn(ctx);
 
-  const notFound = () => new Refusal(404, 'not_found', 'Not found.');
+  const notFound = () => new Refusal(404, 'not_found', 'Not found');
   const lastOwner = () => new Refusal(409, 'last_owner', 'A board needs an owner. Make someone else an owner first.');
   const owners = (boardId: string) =>
     count("SELECT count(*) AS n FROM board_members WHERE board_id = ? AND role = 'owner'", boardId);
@@ -55,7 +55,9 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
     // Addresses are for whoever invites; the others see names.
     if (own !== 'owner') return { members: members.map(({ id, name, role }) => ({ id, name, role })), invites: [] };
     const invites = db
-      .prepare('SELECT id, email, role FROM invites WHERE board_id = ? AND expires_at > ? ORDER BY created_at, id')
+      .prepare(
+        'SELECT id, email, role FROM invites WHERE board_id = ? AND expires_at > ? AND accepted = 0 ORDER BY created_at, id',
+      )
       .all(boardId, ctx.now()) as unknown as PendingInvite[];
     return { members, invites };
   });
@@ -91,6 +93,11 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
       if (old === 'owner' && owners(boardId) === 1) throw lastOwner();
       dropInvitesBy(boardId, userId);
       db.prepare('DELETE FROM board_members WHERE board_id = ? AND user_id = ?').run(boardId, userId);
+      // Nor may an invite they used let them back in.
+      db.prepare('DELETE FROM invites WHERE board_id = ? AND email = (SELECT email FROM users WHERE id = ?)').run(
+        boardId,
+        userId,
+      );
       return done(reply);
     });
   });
@@ -105,27 +112,27 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
       const address = readEmail(req.body.email);
       const now = ctx.now();
       return tx(db, () => {
+        db.prepare('DELETE FROM invites WHERE board_id = ? AND expires_at <= ?').run(boardId, now);
         const old = db.prepare('SELECT board_id AS board, email, role FROM invites WHERE id = ?').get(id) as
           (Omit<PendingInvite, 'id'> & { board: string }) | undefined;
         if (old) {
           if (old.board !== boardId) throw taken();
           return { id, email: old.email, role: old.role };
         }
-        db.prepare('DELETE FROM invites WHERE board_id = ? AND expires_at <= ?').run(boardId, now);
         const isMember = db
           .prepare(
             'SELECT 1 FROM board_members m JOIN users u ON u.id = m.user_id WHERE m.board_id = ? AND u.email = ?',
           )
           .get(boardId, address);
-        if (isMember) throw new Refusal(409, 'already_member', 'That person is on this board already.');
+        if (isMember) throw new Refusal(409, 'already_member', 'Already on this board');
         if (db.prepare('SELECT 1 FROM invites WHERE board_id = ? AND email = ?').get(boardId, address)) {
-          throw new Refusal(409, 'already_invited', 'That address has an invite already.');
+          throw new Refusal(409, 'already_invited', 'Already invited');
         }
         const people =
           count('SELECT count(*) AS n FROM board_members WHERE board_id = ?', boardId) +
-          count('SELECT count(*) AS n FROM invites WHERE board_id = ?', boardId);
+          count('SELECT count(*) AS n FROM invites WHERE board_id = ? AND accepted = 0', boardId);
         if (people >= LIMITS.members) throw full('A board', LIMITS.members, 'members and invites');
-        refuseFor(overLimit(db, ctx.config.secret, INVITES, userId, now), 'That was a lot of invites in one hour.');
+        refuseFor(overLimit(db, ctx.config.secret, INVITES, userId, now), 'Too many invites.');
         db.prepare(
           `INSERT INTO invites (id, board_id, email, role, inviter_id, created_at, expires_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -145,19 +152,22 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get('/api/invites', (req): InviteList => {
     const invites = db
       .prepare(
-        `SELECT i.id, b.title AS board, u.name AS inviter, i.role
+        `SELECT i.id, b.title AS board, u.name AS inviter, u.email AS inviterEmail, i.role
          FROM invites i JOIN boards b ON b.id = i.board_id JOIN users u ON u.id = i.inviter_id
-         WHERE i.email = ? AND i.expires_at > ? ORDER BY i.created_at, i.id`,
+         WHERE i.email = ? AND i.expires_at > ? AND i.accepted = 0 ORDER BY i.created_at, i.id LIMIT 50`,
       )
       .all(signedIn(ctx, req).user.email, ctx.now()) as unknown as InviteList['invites'];
     return { invites };
   });
 
-  /** An invite to this person that still works. Anyone else's looks as if it didn't exist. */
-  function ownInvite(id: string, address: string): { boardId: string; title: string; role: InviteRequest['role'] } {
+  /** An invite to this person that still works, or that they accepted. Anyone else's looks as if it didn't exist. */
+  function ownInvite(
+    id: string,
+    address: string,
+  ): { boardId: string; title: string; role: InviteRequest['role']; accepted: number } {
     const row = db
       .prepare(
-        `SELECT i.board_id AS boardId, b.title, i.role FROM invites i JOIN boards b ON b.id = i.board_id
+        `SELECT i.board_id AS boardId, b.title, i.role, i.accepted FROM invites i JOIN boards b ON b.id = i.board_id
          WHERE i.id = ? AND i.email = ? AND i.expires_at > ?`,
       )
       .get(id, address, ctx.now());
@@ -168,19 +178,21 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post<ById>('/api/invites/:id/accept', byId, (req): BoardSummary => {
     const { user } = signedIn(ctx, req);
     return tx(db, () => {
-      const { boardId, title, role: given } = ownInvite(req.params.id, user.email);
+      const { boardId, title, role: given, accepted } = ownInvite(req.params.id, user.email);
+      const has = roleOn(db, boardId, user.id);
+      if (accepted && has) return { id: boardId, title, role: has };
       if (count('SELECT count(*) AS n FROM board_members WHERE user_id = ?', user.id) >= LIMITS.boards) {
         throw full('An account', LIMITS.boards, 'boards');
       }
       db.prepare('INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?)').run(boardId, user.id, given);
-      db.prepare('DELETE FROM invites WHERE id = ?').run(req.params.id);
+      db.prepare('UPDATE invites SET accepted = 1 WHERE id = ?').run(req.params.id);
       return { id: boardId, title, role: given };
     });
   });
 
   app.post<ById>('/api/invites/:id/decline', byId, (req, reply) => {
     const { user } = signedIn(ctx, req);
-    ownInvite(req.params.id, user.email);
+    if (ownInvite(req.params.id, user.email).accepted) throw notFound();
     db.prepare('DELETE FROM invites WHERE id = ?').run(req.params.id);
     return done(reply);
   });

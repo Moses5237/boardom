@@ -41,6 +41,10 @@ export function keepDraft(userId: string, boardId: string, cardId: string, draft
   }
 }
 
+export function dropDraftsOn(userId: string, boardId: string): void {
+  for (const cardId of draftsOn(userId, boardId)) keepDraft(userId, boardId, cardId, null);
+}
+
 export function dropAllDrafts(): void {
   for (const key of keys()) sessionStorage.removeItem(key);
 }

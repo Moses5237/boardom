@@ -614,24 +614,29 @@ test('deleting an account takes its password, its own boards and every trace of 
   await ada.signUp();
   const id = randomUUID();
   await ada.post('boards', { id, title: 'Home' });
+  await ada.post(`boards/${id}/invites`, { id: randomUUID(), email: 'bob@example.org', role: 'viewer' });
+  db.exec(
+    "INSERT INTO users VALUES ('carl', 'carl@example.org', 'Carl', 'no hash', 0); INSERT INTO boards VALUES ('b', 'Carl’s', 0)",
+  );
+  db.prepare("INSERT INTO invites VALUES ('i', 'b', ?, 'viewer', 'carl', 0, 9e15, 0)").run(ADA.email.toLowerCase());
   const phone = browser('198.51.100.2');
   await phone.post('auth/login', { email: ADA.email, password: PASSWORD });
   await phone.post('auth/reset/request', { email: ADA.email });
   assert.equal((await browser().post('account/delete', { current: PASSWORD })).status, 401);
   assert.equal((await ada.post('account/delete', { current: 'wrong' })).body.error, 'wrong_password');
   const count = (table: string) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.['n'];
-  assert.deepEqual(['users', 'boards', 'email_codes'].map(count), [1, 1, 1]);
+  assert.deepEqual(['users', 'boards', 'email_codes', 'invites'].map(count), [2, 2, 1, 2]);
   assert.equal((await ada.post('account/delete', { current: PASSWORD })).status, 204);
   assert.deepEqual(
-    ['users', 'sessions', 'refresh_tokens', 'email_codes', 'boards', 'board_members'].map(count),
-    [0, 0, 0, 0, 0, 0],
+    ['users', 'sessions', 'refresh_tokens', 'email_codes', 'boards', 'board_members', 'invites'].map(count),
+    [1, 0, 0, 0, 1, 0, 0],
   );
   assert.equal(mails.at(-1)?.mail.subject, 'Your Boardom account was deleted');
   assert.equal(ada.jar.has('__Host-boardom_refresh'), false);
   assert.equal((await phone.post('boards', { id, title: 'x' })).status, 401, 'the other browser is out too');
   assert.equal((await phone.post('auth/refresh')).status, 401);
   await browser().signUp();
-  assert.equal(count('users'), 1, 'the address can be used again');
+  assert.equal(count('users'), 2, 'the address can be used again');
 });
 
 test('an account is not deleted while others would be left without an owner; shared boards stay', async (t) => {

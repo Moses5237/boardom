@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { LIMITS } from '../../shared/src/limits.ts';
 import { CallError } from './call-error.ts';
 import { Field, Form } from './form.tsx';
@@ -11,9 +11,11 @@ interface TitleFormProps {
 }
 
 export function TitleForm({ title, close, onSave }: TitleFormProps) {
+  const [changed, setChanged] = useState(false);
   return (
     <Form
       submit={strings.save}
+      idle={!changed}
       onSubmit={(field) => {
         const wanted = field('title').trim();
         if (!wanted) return Promise.reject(new CallError('bad_title', strings.enterTitle));
@@ -22,7 +24,16 @@ export function TitleForm({ title, close, onSave }: TitleFormProps) {
         return Promise.resolve();
       }}
     >
-      <Field label={strings.title} name="title" defaultValue={title} autoComplete="off" maxLength={LIMITS.title} />
+      <Field
+        label={strings.title}
+        name="title"
+        defaultValue={title}
+        autoComplete="off"
+        maxLength={LIMITS.title}
+        onChange={(e) => {
+          setChanged(e.target.value !== title);
+        }}
+      />
     </Form>
   );
 }

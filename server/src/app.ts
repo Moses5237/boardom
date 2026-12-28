@@ -67,15 +67,12 @@ function securityHeaders(config: Config): Record<string, string> {
   };
 }
 
-const BAD_REQUEST: ApiError = { error: 'bad_request', message: 'The request is not valid.' };
-const TOO_LARGE: ApiError = { error: 'too_large', message: 'That is too large to send.' };
+const BAD_REQUEST: ApiError = { error: 'bad_request', message: 'Couldn’t do that. Reload the page and try again.' };
+const TOO_LARGE: ApiError = { error: 'too_large', message: 'That’s too long' };
 
 /** What Node's own reading errors are answered with; anything else is a bad request. */
 const CLIENT_ERRORS: Partial<Record<string, [status: string, answer: ApiError]>> = {
-  ERR_HTTP_REQUEST_TIMEOUT: [
-    '408 Request Timeout',
-    { error: 'too_slow', message: 'The request took too long. Try again.' },
-  ],
+  ERR_HTTP_REQUEST_TIMEOUT: ['408 Request Timeout', { error: 'too_slow', message: 'That took too long. Try again.' }],
   HPE_HEADER_OVERFLOW: ['431 Request Header Fields Too Large', TOO_LARGE],
 };
 
@@ -91,7 +88,7 @@ function onError(err: FastifyError | Refusal, req: FastifyRequest, reply: Fastif
   const status = err.statusCode ?? 500;
   if (status >= 500) {
     req.log.error({ err }, 'request failed');
-    return fail(reply, 500, 'internal', 'Something went wrong. Try again.');
+    return fail(reply, 500, 'internal', 'Couldn’t do that. Try again.');
   }
   if (status === 413) return fail(reply, 413, TOO_LARGE.error, TOO_LARGE.message);
   if (status === 415) return fail(reply, 415, 'unsupported_type', 'Send JSON.');

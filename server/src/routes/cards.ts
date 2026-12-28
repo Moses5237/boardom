@@ -54,7 +54,7 @@ interface OnCard {
 
 function readName(raw: string): string {
   const clean = oneLine(raw);
-  if (!clean) throw new Refusal(400, 'bad_name', 'Enter a name.');
+  if (!clean) throw new Refusal(400, 'bad_name', 'Enter a name');
   return clean;
 }
 
@@ -96,9 +96,9 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
         // Also when the answer to an earlier try was lost.
         if (now.description === wanted) return now;
         if (now.revision !== req.body.revision) {
-          throw new Refusal(409, 'conflict', 'The description was changed meanwhile.');
+          throw new Refusal(409, 'conflict', 'Someone else changed the description');
         }
-        refuseFor(overLimit(db, ctx.config.secret, DESCRIPTIONS, userId, ctx.now()), 'That was a lot in one hour.');
+        refuseFor(overLimit(db, ctx.config.secret, DESCRIPTIONS, userId, ctx.now()), 'Too many changes.');
         const text = `SELECT coalesce(sum(length(c.description)), 0) AS n FROM cards c
                       JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?`;
         // Making it shorter is always fine.
@@ -170,7 +170,7 @@ export function cardRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { id, labelId } = req.params;
     const { boardId } = access(ctx, req, 'card', id, 'editor');
     // Only the board's own: another board's label would show its name here.
-    if (boardOf(db, 'label', labelId) !== boardId) throw new Refusal(404, 'label_gone', 'That label is gone.');
+    if (boardOf(db, 'label', labelId) !== boardId) throw new Refusal(404, 'label_gone', 'That label was deleted');
     db.prepare('INSERT INTO card_labels (card_id, label_id) VALUES (?, ?) ON CONFLICT DO NOTHING').run(id, labelId);
     return done(reply);
   });

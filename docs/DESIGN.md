@@ -54,3 +54,18 @@ Nothing is shown before it works: no search box, tabs or faces until there is a 
   “Move”, “Delete”.
 - A message says what happened in one short line. A question before deleting names what goes.
 - No chatty, clever or selling words, no tips, no explaining what the screen already shows.
+- Written for someone who is not technical: common words, no “please”, “successfully” or “something went wrong”.
+  An error says what to do: “Couldn’t add that. Try again.”
+- One sentence has no full stop. Only a question before deleting, removing or leaving is a question, and the
+  button that answers it is the verb: “Delete”, not “OK”. The server's messages follow the same rules.
+
+## Usability
+
+Each new screen is checked against these before it goes live:
+
+- What people do most is at the top and takes the fewest steps. A menu has about seven items at most.
+- A change shows that it was saved, and a failure shows beside the control that caused it.
+- What can be undone has Undo; what can't is asked first. Text someone typed is never dropped without a word.
+- A control someone may not use is not shown.
+- Everything works by keyboard, the focus never gets lost, and state is never shown by colour alone.
+- On touch screens, targets are 44px and text in fields at least 16px, so that a phone does not zoom in.
