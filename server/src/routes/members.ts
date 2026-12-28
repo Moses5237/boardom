@@ -14,6 +14,7 @@ import { access, roleOn, notFound } from '../boards.ts';
 import { tx } from '../db.ts';
 import { refuseFor, Refusal, signedIn } from '../http.ts';
 import type { Ctx } from '../http.ts';
+import { notify } from '../notices.ts';
 import { DAY, HOUR, overLimit } from '../limits.ts';
 import type { Limit } from '../limits.ts';
 import { byId, countersOn, done, full, object, params, readEmail, taken, uuid } from './common.ts';
@@ -67,7 +68,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
     '/api/boards/:id/members/:userId',
     { schema: { params: memberParams, body: object({ role }) } },
     (req, reply) => {
-      const { boardId } = access(ctx, req, 'board', req.params.id, 'owner');
+      const { boardId, userId: by } = access(ctx, req, 'board', req.params.id, 'owner');
       const { userId } = req.params;
       const wanted = req.body.role;
       return tx(db, () => {
@@ -78,6 +79,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
           dropInvitesBy(boardId, userId);
         }
         db.prepare('UPDATE board_members SET role = ? WHERE board_id = ? AND user_id = ?').run(wanted, boardId, userId);
+        if (old !== wanted) notify(db, ctx.now(), { kind: 'role', to: userId, by, boardId });
         return done(reply);
       });
     },
@@ -86,7 +88,8 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   /** Everyone may remove themselves: that is how to leave. */
   app.delete<OfMember>('/api/boards/:id/members/:userId', { schema: { params: memberParams } }, (req, reply) => {
     const { userId } = req.params;
-    const isSelf = signedIn(ctx, req).user.id === userId;
+    const by = signedIn(ctx, req).user.id;
+    const isSelf = by === userId;
     const { boardId } = access(ctx, req, 'board', req.params.id, isSelf ? 'viewer' : 'owner');
     return tx(db, () => {
       const old = roleOn(db, boardId, userId);
@@ -99,6 +102,13 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
         boardId,
         userId,
       );
+      db.prepare(
+        `DELETE FROM card_assignees WHERE user_id = ? AND card_id IN
+           (SELECT c.id FROM cards c JOIN lists l ON l.id = c.list_id WHERE l.board_id = ?)`,
+      ).run(userId, boardId);
+      // Older news is about cards they can't open any more.
+      db.prepare('DELETE FROM notices WHERE user_id = ? AND board_id = ?').run(userId, boardId);
+      notify(db, ctx.now(), { kind: 'removed', to: userId, by, boardId });
       return done(reply);
     });
   });
@@ -166,10 +176,10 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   function ownInvite(
     id: string,
     address: string,
-  ): { boardId: string; title: string; role: InviteRequest['role']; accepted: number } {
+  ): { boardId: string; title: string; role: InviteRequest['role']; accepted: number; inviter: string } {
     const row = db
       .prepare(
-        `SELECT i.board_id AS boardId, b.title, i.role, i.accepted FROM invites i JOIN boards b ON b.id = i.board_id
+        `SELECT i.board_id AS boardId, b.title, i.role, i.accepted, i.inviter_id AS inviter FROM invites i JOIN boards b ON b.id = i.board_id
          WHERE i.id = ? AND i.email = ? AND i.expires_at > ?`,
       )
       .get(id, address, ctx.now());
@@ -180,7 +190,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.post<ById>('/api/invites/:id/accept', byId, (req): BoardSummary => {
     const { user } = signedIn(ctx, req);
     return tx(db, () => {
-      const { boardId, title, role: given, accepted } = ownInvite(req.params.id, user.email);
+      const { boardId, title, role: given, accepted, inviter } = ownInvite(req.params.id, user.email);
       if (accepted) {
         const has = roleOn(db, boardId, user.id);
         if (!has) throw noInvite();
@@ -191,14 +201,19 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx): void {
       }
       db.prepare('INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?)').run(boardId, user.id, given);
       db.prepare('UPDATE invites SET accepted = 1 WHERE id = ?').run(req.params.id);
+      notify(db, ctx.now(), { kind: 'joined', to: inviter, by: user.id, boardId });
       return { id: boardId, title, role: given };
     });
   });
 
   app.post<ById>('/api/invites/:id/decline', byId, (req, reply) => {
     const { user } = signedIn(ctx, req);
-    if (ownInvite(req.params.id, user.email).accepted) throw noInvite();
-    db.prepare('DELETE FROM invites WHERE id = ?').run(req.params.id);
-    return done(reply);
+    return tx(db, () => {
+      const { boardId, inviter, accepted } = ownInvite(req.params.id, user.email);
+      if (accepted) throw noInvite();
+      db.prepare('DELETE FROM invites WHERE id = ?').run(req.params.id);
+      notify(db, ctx.now(), { kind: 'declined', to: inviter, by: user.id, boardId });
+      return done(reply);
+    });
   });
 }

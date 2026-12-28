@@ -1,6 +1,18 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { button, card, checkAccessible, expectCards, field, heading, makeBoard, quickAdd, signUp } from './pages.ts';
+import {
+  button,
+  card,
+  checkAccessible,
+  expectCards,
+  field,
+  heading,
+  invite,
+  join,
+  makeBoard,
+  quickAdd,
+  signUp,
+} from './pages.ts';
 import { startServer } from './server.ts';
 
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -19,20 +31,6 @@ test.afterEach(async () => {
   await server.stop();
 });
 
-async function invite(page: Page, role: 'Can edit' | 'Can view'): Promise<void> {
-  await button(page, 'Members').click();
-  await field(page, 'Email').fill('bob@example.org');
-  await field(page, 'Role').selectOption(role);
-  await button(page, 'Invite').click();
-  await expect(page.getByText('Invited bob@example.org.')).toBeVisible();
-}
-
-async function join(): Promise<void> {
-  await bob.reload();
-  await button(bob, 'Join Home').click();
-  await expect(heading(bob, 'Home')).toBeVisible();
-}
-
 /** Whether the browser would warn about unsaved text. */
 const asksBeforeClosing = (who: Page) =>
   who.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
@@ -43,7 +41,7 @@ test('someone invited joins and edits; made a viewer, they only look; removed, t
   await bob.reload();
   await expect(bob.getByText('From Ada (ada@example.org)')).toBeVisible();
   await checkAccessible(bob);
-  await join();
+  await join(bob);
   await quickAdd(bob, 'Add card to Shop', 'cheese');
   await expectCards(bob, 'Shop', ['cheese']);
   await button(bob, 'Members').click();
@@ -89,7 +87,7 @@ test('an invite can be declined, or taken back before it is answered', async ({ 
 
 test('people can leave, but a board keeps an owner', async ({ page }) => {
   await invite(page, 'Can edit');
-  await join();
+  await join(bob);
   await button(page, 'Leave board').click();
   await button(page, 'Leave').click();
   await expect(page.getByText('A board needs an owner.')).toBeInViewport();
@@ -102,7 +100,7 @@ test('people can leave, but a board keeps an owner', async ({ page }) => {
 
 test('a description someone was typing is still there when they may only view', async ({ page }) => {
   await invite(page, 'Can edit');
-  await join();
+  await join(bob);
   await button(bob, 'milk').click();
   await field(bob, 'Description').fill('two bottles');
   await page.reload();
@@ -121,7 +119,7 @@ test('a description someone was typing is still there when they may only view', 
 
 test('an owner who is made an editor by another owner loses the buttons of one', async ({ page }) => {
   await invite(page, 'Can edit');
-  await join();
+  await join(bob);
   await page.reload();
   await button(page, 'Members').click();
   await field(page, 'Role of Bob').selectOption('Owner');
@@ -145,7 +143,7 @@ test('an owner who is made an editor by another owner loses the buttons of one',
 
 test('someone who is removed can still copy what they had not saved', async ({ page }) => {
   await invite(page, 'Can edit');
-  await join();
+  await join(bob);
   await button(bob, 'milk').click();
   await field(bob, 'Description').fill('two bottles');
   expect(await asksBeforeClosing(bob)).toBe(true);
@@ -195,7 +193,7 @@ test('a board opened before joining opens after it', async ({ page }) => {
 
 test('a refused invite takes away the buttons of an owner; leaving first shows what was refused', async ({ page }) => {
   await invite(page, 'Can edit');
-  await join();
+  await join(bob);
   await page.reload();
   await button(page, 'Members').click();
   await field(page, 'Role of Bob').selectOption('Owner');

@@ -71,7 +71,8 @@ export const strings = {
       title: 'What Boardom keeps',
       text: [
         'Your email address, your name and a scrambled form of your password that cannot be turned back into it.',
-        'What you put on your boards: titles, descriptions, dates, labels, checklists and status.',
+        'What you put on your boards: titles, descriptions, dates, labels, checklists, status, comments and who is on a card.',
+        'Your last 50 notifications, such as a comment on a card you are on.',
         'Who is on each board, and the email addresses you invite. An invite that is not answered is deleted after 14 days.',
         'Which browsers are logged in, and for up to a day how often something was tried, to stop people guessing passwords.',
       ],
@@ -79,7 +80,7 @@ export const strings = {
     {
       title: 'Who can see it',
       text: [
-        'Only you and the people on a board see it. They see your name, and the owners of the board also see your email address. When you invite someone, they see your name, your email address and the title of the board.',
+        'Only you and the people on a board see it. They see your name and your comments, and the owners of the board also see your email address. When you invite someone, they see your name, your email address and the title of the board.',
         'The people who run the server can reach the database when they repair it or restore a backup.',
         'Nothing is sold, used for advertising or shared, except as needed to send you email.',
       ],
@@ -101,7 +102,7 @@ export const strings = {
     {
       title: 'Deleting',
       text: [
-        'What you delete disappears from Boardom at once, and is wiped from its database within about an hour. Delete account, on the Account page, takes your account and your boards.',
+        'What you delete disappears from Boardom at once, and is wiped from its database within about an hour. Delete account, on the Account page, takes your account and your boards. Your comments on other people’s boards stay, without your name.',
         'Backups are made every night and hold deleted things for up to 30 days more.',
         'An encrypted copy is kept on another computer. Its old backups go when that computer is next on.',
       ],
@@ -207,6 +208,39 @@ export const strings = {
   editLabel: (name: string) => `Edit label ${name}`,
   deleteLabel: 'Delete label',
   askLabel: (name: string) => `Delete “${name}”? It comes off every card.`,
+
+  onCard: (names: string) => `On this card: ${names}`,
+  assigneeOn: (name: string, card: string) => `${name} on “${card}”`,
+
+  comments: 'Comments',
+  commentCount: (n: number) => (n === 1 ? '1 comment' : `${n} comments`),
+  noComments: 'No comments yet',
+  newComment: 'New comment',
+  addComment: 'Add comment',
+  editComment: 'Edit comment',
+  saveComment: 'Save comment',
+  commentMenu: (name: string, when: string) => `Actions for the comment by ${name}, ${when}`,
+  older: 'Show older',
+  edit: 'Edit',
+  edited: 'edited',
+  deleteComment: 'Delete comment',
+  askComment: 'Delete this comment? This can’t be undone.',
+  enterComment: 'Write a comment',
+  someone: 'Deleted account',
+
+  notices: 'Notifications',
+  noNotices: 'No notifications yet',
+  newNotices: (n: number) => `${n} new`,
+  isNew: 'New',
+  cardGone: 'Card not found',
+  noticeText: {
+    joined: (by: string, about: string) => `${by} joined “${about}”`,
+    declined: (by: string, about: string) => `${by} declined your invite to “${about}”`,
+    role: (by: string, about: string) => `${by} changed your role on “${about}”`,
+    removed: (by: string, about: string) => `${by} removed you from “${about}”`,
+    assigned: (by: string, about: string) => `${by} added you to “${about}”`,
+    comment: (by: string, about: string) => `${by} commented on “${about}”`,
+  },
 
   checklist: 'Checklist',
   newItem: 'Add item',

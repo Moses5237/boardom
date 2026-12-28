@@ -71,6 +71,14 @@ export const setLabel = (board: Board, id: string, labelId: string, on: boolean)
     return { ...c, labels: on ? [...others, labelId] : others };
   });
 
+/** Puts a member on a card, or takes them off. */
+export const setAssignee = (board: Board, id: string, userId: string, on: boolean): Board =>
+  mapCards(board, (c) => {
+    if (c.id !== id) return c;
+    const others = c.assignees.filter((a) => a !== userId);
+    return { ...c, assignees: on ? [...others, userId] : others };
+  });
+
 /** Adds a label to the board, or changes it. */
 export const putLabel = (board: Board, label: Label): Board => ({
   ...board,

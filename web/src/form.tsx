@@ -152,14 +152,17 @@ interface LinkProps {
   label?: string;
   /** `page` when it leads to where the person is. */
   current?: 'page' | undefined;
+  /** Before it goes there. */
+  onFollow?: () => void;
   children: ReactNode;
 }
 
-export function Link({ to, className, label, current, children }: LinkProps) {
+export function Link({ to, className, label, current, onFollow, children }: LinkProps) {
   function follow(e: MouseEvent): void {
     // Opening in a new tab stays the browser's job.
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    onFollow?.();
     go(to);
   }
   return (

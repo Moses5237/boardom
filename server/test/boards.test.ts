@@ -220,6 +220,23 @@ const MATRIX: { route: string; least: Role; url: (on: On) => string; body?: obje
     body: { email: 'new@example.org', role: 'viewer' },
   },
   { route: 'DELETE /api/invites/:id', least: 'owner', url: (on) => `invites/${on.invite}` },
+  {
+    route: 'PUT /api/cards/:id/assignees/:userId',
+    least: 'editor',
+    url: (on) => `cards/${on.a}/assignees/${on.guest}`,
+  },
+  {
+    route: 'DELETE /api/cards/:id/assignees/:userId',
+    least: 'editor',
+    url: (on) => `cards/${on.a}/assignees/${on.guest}`,
+  },
+  { route: 'GET /api/cards/:id/comments', least: 'viewer', url: (on) => `cards/${on.a}/comments` },
+  {
+    route: 'POST /api/cards/:id/comments',
+    least: 'editor',
+    url: (on) => `cards/${on.a}/comments`,
+    body: { text: 'x' },
+  },
   { route: 'DELETE /api/labels/:id', least: 'editor', url: (on) => `labels/${on.label}` },
   { route: 'DELETE /api/cards/:id', least: 'editor', url: (on) => `cards/${on.a}` },
   { route: 'DELETE /api/lists/:id', least: 'editor', url: (on) => `lists/${on.todo}` },
@@ -274,6 +291,11 @@ test('every board route lets in only the roles it should; to a stranger the boar
     'GET /api/invites',
     'POST /api/invites/:id/accept',
     'POST /api/invites/:id/decline',
+    // The same, and whose comment it is; tested in comments.test.ts.
+    'GET /api/notifications',
+    'POST /api/notifications/read',
+    'PATCH /api/comments/:id',
+    'DELETE /api/comments/:id',
   ];
   const covered = [...MATRIX.map((m) => m.route), ...open];
   const missing = routes.filter((r) => / \/api\//.test(r) && !/^HEAD| \/api\/auth\//.test(r) && !covered.includes(r));
@@ -351,6 +373,8 @@ test('a card that comes back from a create is a whole card', async (t) => {
     status: 'waiting',
     due: null,
     labels: [],
+    assignees: [],
+    comments: 0,
     itemsDone: 0,
     items: 0,
   });

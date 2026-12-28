@@ -18,4 +18,9 @@ export const LIMITS = {
   items: 100,
   /** On a board, with the invites that wait for an answer. */
   members: 50,
+  comment: 5000,
+  /** On a card. */
+  comments: 1000,
+  /** What the bell keeps for a person: the newest. */
+  notices: 50,
 } as const;

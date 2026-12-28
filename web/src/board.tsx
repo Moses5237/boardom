@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Label } from '../../shared/src/api.ts';
+import type { Label, Named } from '../../shared/src/api.ts';
 import { useActions } from './board-actions.ts';
 import type { Actions, News } from './board-actions.ts';
 import type { MyBoards } from './board-list.ts';
@@ -8,7 +8,7 @@ import { findCard } from './board-changes.ts';
 import { forgetBoard, useBoard } from './board-state.ts';
 import type { Card, List } from './board-changes.ts';
 import { CardDialog } from './card-dialog.tsx';
-import { CardFacts } from './card-facts.tsx';
+import { CardFacts, Faces } from './card-facts.tsx';
 import { useCardDrops, useDraggableCard, useDroppableList } from './drag.ts';
 import type { Drop } from './drag.ts';
 import { LeftDraft } from './description.tsx';
@@ -44,7 +44,15 @@ function useFocusAfterDrawing(): (key: string) => void {
   }, []);
 }
 
-export function BoardPage({ id, userId, mine }: { id: string; userId: string; mine: MyBoards }) {
+interface BoardPageProps {
+  id: string;
+  /** The card that a notification led to. */
+  cardId: string | null;
+  userId: string;
+  mine: MyBoards;
+}
+
+export function BoardPage({ id, cardId, userId, mine }: BoardPageProps) {
   const store = useBoard(id, userId);
   const { board, gone, problem, refused, unsaved } = store.state;
   const [news, setNews] = useState<News | null>(null);
@@ -68,6 +76,17 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
     // Once this board could be read, so can the others.
     if (unread) load();
   }, [id, title, unread, named, load]);
+
+  /** The card in the address, once it was looked for. */
+  const [looked, setLooked] = useState<string | null>(null);
+  useEffect(() => {
+    if (cardId === null) return;
+    setOpenCard(cardId);
+    setToMove(false);
+    void store.openCard(cardId).then(() => {
+      setLooked(cardId);
+    });
+  }, [cardId, store]);
 
   const { moveCard } = actions;
   useCardDrops(
@@ -139,7 +158,7 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
           setMembers(true);
         }}
       >
-        <Icon name="people" /> {strings.members}
+        <Faces people={board.members} /> {strings.members}
       </button>
       {canEdit && (
         <button
@@ -202,6 +221,11 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
           </button>
         </div>
       )}
+      {cardId !== null && looked === cardId && !problem && !findCard(board, cardId) && (
+        <p role="alert" className="problem">
+          {strings.cardGone}
+        </p>
+      )}
       {board.lists.length === 0 && <p className="empty">{strings.noLists}</p>}
       <div className="lists">
         {board.lists.map((list, index) => (
@@ -211,10 +235,11 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
             count={board.lists.length}
             others={board.lists.filter((l) => l !== list)}
             labels={board.labels}
+            members={board.members}
             onOpen={(cardId, move = false) => {
               setOpenCard(cardId);
               setToMove(move);
-              store.openCard(cardId);
+              void store.openCard(cardId);
             }}
             onDelete={setAsked}
           />
@@ -238,6 +263,10 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
           {...open}
           onClose={() => {
             setOpenCard(null);
+            if (cardId === null) return;
+            // Nothing was pressed here to go back to.
+            focus(`card:${cardId}`);
+            go(`/b/${id}`, 'replace');
           }}
         />
       )}
@@ -272,6 +301,8 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
           }}
           onClose={() => {
             setMembers(false);
+            // Who can be put on a card may have changed.
+            void store.load();
           }}
         />
       )}
@@ -299,6 +330,7 @@ export function BoardPage({ id, userId, mine }: { id: string; userId: string; mi
 interface ColumnProps {
   list: List;
   labels: Label[];
+  members: Named[];
   index: number;
   count: number;
   /** Where its cards can be sent. */
@@ -309,7 +341,7 @@ interface ColumnProps {
   onDelete: (cardId: string) => void;
 }
 
-function ListColumn({ list, labels, index, count, others, canEdit, actions, onOpen, onDelete }: ColumnProps) {
+function ListColumn({ list, labels, members, index, count, others, canEdit, actions, onOpen, onDelete }: ColumnProps) {
   const [settings, setSettings] = useState(false);
   const section = useRef<HTMLElement>(null);
   const over = useDroppableList(section, list.id, canEdit);
@@ -344,7 +376,7 @@ function ListColumn({ list, labels, index, count, others, canEdit, actions, onOp
           {list.cards.map((card) => (
             <CardFace
               key={card.id}
-              {...{ card, labels, others, canEdit, actions, onOpen, onDelete }}
+              {...{ card, labels, members, others, canEdit, actions, onOpen, onDelete }}
               marked={over?.before === card.id}
             />
           ))}
@@ -373,6 +405,7 @@ function ListColumn({ list, labels, index, count, others, canEdit, actions, onOp
 interface FaceProps {
   card: Card;
   labels: Label[];
+  members: Named[];
   others: List[];
   /** A dragged card would land before this one. */
   marked: boolean;
@@ -382,7 +415,7 @@ interface FaceProps {
   onDelete: (cardId: string) => void;
 }
 
-function CardFace({ card, labels, others, marked, canEdit, actions, onOpen, onDelete }: FaceProps) {
+function CardFace({ card, labels, members, others, marked, canEdit, actions, onOpen, onDelete }: FaceProps) {
   const item = useRef<HTMLLIElement>(null);
   const dragging = useDraggableCard(item, card.id, canEdit);
   const open = () => {
@@ -437,7 +470,7 @@ function CardFace({ card, labels, others, marked, canEdit, actions, onOpen, onDe
       <button type="button" className="card-title" data-focus={`card:${card.id}`} onClick={open}>
         {card.title}
       </button>
-      <CardFacts {...{ card, labels }} />
+      <CardFacts {...{ card, labels, members }} />
     </li>
   );
 }

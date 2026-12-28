@@ -88,9 +88,9 @@ export class BoardStore {
     }
   }
 
-  openCard(id: string): void {
+  openCard(id: string): Promise<void> {
     this.opened = id;
-    void this.load();
+    return this.load();
   }
 
   /** A description is saved by itself, not in the queue: it can meet a newer one. */

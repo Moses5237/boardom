@@ -1,12 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { Named } from '../../shared/src/api.ts';
 import type { Actions } from './board-actions.ts';
 import type { Board, Card, List } from './board-changes.ts';
 import type { BoardStore } from './board-store.ts';
-import { Chip, Due } from './card-facts.tsx';
+import { Chip, Due, Face } from './card-facts.tsx';
 import { Checklist } from './checklist.tsx';
+import { Comments } from './comments.tsx';
 import { DescriptionForm, LeftDraft } from './description.tsx';
 import { DeleteButton, Dialog } from './dialog.tsx';
 import { places, Select, TitleForm } from './dialog-parts.tsx';
+import { draftsOnCard } from './drafts.ts';
 import { focusSoon } from './focus.ts';
 import { LabelPicker } from './labels.tsx';
 import { StatusSelect } from './status.tsx';
@@ -33,6 +36,7 @@ export function CardDialog(props: CardDialogProps) {
     if (toMove) document.querySelector<HTMLElement>('[data-focus="move"]')?.focus();
   }, [toMove]);
   const { details } = card;
+  const on = board.members.filter((m) => card.assignees.includes(m.id));
   const reading = !details && (
     <>
       <p role="status">{problem || strings.loading}</p>
@@ -59,12 +63,14 @@ export function CardDialog(props: CardDialogProps) {
               {details && <DescriptionForm {...{ store, details }} cardId={card.id} />}
               {reading}
               {details && <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />}
+              <Comments {...{ store, canEdit }} cardId={card.id} isOwner={board.role === 'owner'} />
             </div>
             <div className="side">
               <section aria-label={strings.statusTitle}>
                 <h3>{strings.statusTitle}</h3>
                 <StatusSelect {...{ card, canEdit, actions }} />
               </section>
+              <MemberPicker {...{ card, actions }} members={board.members} />
               <DueForm {...{ card, actions }} />
               <LabelPicker {...{ card, actions }} labels={board.labels} />
               <MoveForm {...{ board, list, card, index, actions, close }} />
@@ -91,8 +97,11 @@ export function CardDialog(props: CardDialogProps) {
                   <Chip key={l.id} label={l} />
                 ))}
             </p>
+            {on.length > 0 && <p>{strings.onCard(on.map((m) => m.name).join(', '))}</p>}
             {reading}
-            <LeftDraft store={store} cardId={card.id} />
+            {draftsOnCard(store.userId, store.id, card.id).map((key) => (
+              <LeftDraft key={key} store={store} cardId={key} />
+            ))}
             {details?.description && (
               <>
                 <h3>{strings.description}</h3>
@@ -102,10 +111,34 @@ export function CardDialog(props: CardDialogProps) {
             {details && details.checklist.length > 0 && (
               <Checklist {...{ canEdit, actions }} cardId={card.id} items={details.checklist} />
             )}
+            <Comments {...{ store, canEdit }} cardId={card.id} isOwner={false} />
           </>
         )
       }
     </Dialog>
+  );
+}
+
+/** Which of the board's members are on the card. */
+function MemberPicker({ card, members, actions }: { card: Card; members: Named[]; actions: Actions }) {
+  return (
+    <section aria-label={strings.members}>
+      <h3>{strings.members}</h3>
+      <div className="picker">
+        {members.map((member) => (
+          <label key={member.id} className="check">
+            <input
+              type="checkbox"
+              checked={card.assignees.includes(member.id)}
+              onChange={(e) => {
+                actions.setAssignee(card, member, e.target.checked);
+              }}
+            />
+            <Face {...member} /> <span>{member.name}</span>
+          </label>
+        ))}
+      </div>
+    </section>
   );
 }
 

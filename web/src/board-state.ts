@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { call, currentSession, watchSession } from './api.ts';
 import { BoardStore } from './board-store.ts';
-import { draftsOn, dropAllDrafts, keepDraft, warnAbout } from './drafts.ts';
+import { cardOf, draftsOn, dropAllDrafts, keepDraft, warnAbout } from './drafts.ts';
 
 // The boards that are open or still have something to save.
 
@@ -59,7 +59,7 @@ function storeOf(id: string, userId: string): BoardStore {
         // What was typed for a card that is gone can't be reached any more. When the whole board is gone,
         // its page still shows it.
         const cards = new Set(board.lists.flatMap((l) => l.cards.map((c) => c.id)));
-        for (const cardId of draftsOn(userId, id)) if (!cards.has(cardId)) keepDraft(userId, id, cardId, null);
+        for (const key of draftsOn(userId, id)) if (!cards.has(cardOf(key))) keepDraft(userId, id, key, null);
       },
     );
     stores.set(id, store);

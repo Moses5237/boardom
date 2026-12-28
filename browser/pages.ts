@@ -76,3 +76,18 @@ export const settled = async (page: Page, act: () => Promise<unknown>, path: str
   const [answer] = await Promise.all([page.waitForResponse((r) => r.url().includes(path)), act()]);
   expect(answer.ok()).toBe(true);
 };
+
+/** The board's owner invites Bob. */
+export async function invite(page: Page, role: 'Can edit' | 'Can view'): Promise<void> {
+  await button(page, 'Members').click();
+  await field(page, 'Email').fill('bob@example.org');
+  await field(page, 'Role').selectOption(role);
+  await button(page, 'Invite').click();
+  await expect(page.getByText('Invited bob@example.org.')).toBeVisible();
+}
+
+export async function join(bob: Page): Promise<void> {
+  await bob.reload();
+  await button(bob, 'Join Home').click();
+  await expect(heading(bob, 'Home')).toBeVisible();
+}

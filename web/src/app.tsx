@@ -103,9 +103,9 @@ function SignedIn({ path, user }: { path: string; user: User }) {
 function SignedInPage({ path, user, mine }: { path: string; user: User; mine: MyBoards }) {
   if (path === '/') return <Boards {...mine} />;
   if (path === '/account') return <Account user={user} />;
-  const boardId = /^\/b\/([\w-]{36})$/.exec(path)?.[1];
+  const [, boardId, cardId = null] = /^\/b\/([\w-]{36})(?:\/c\/([\w-]{36}))?$/.exec(path) ?? [];
   // A new key: nothing of one board is left when another opens.
-  return boardId ? <BoardPage key={boardId} id={boardId} userId={user.id} mine={mine} /> : <NoPage />;
+  return boardId ? <BoardPage key={boardId} id={boardId} cardId={cardId} userId={user.id} mine={mine} /> : <NoPage />;
 }
 
 function NoPage() {

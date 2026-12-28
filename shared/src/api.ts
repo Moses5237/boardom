@@ -109,6 +109,9 @@ export interface Card {
   due: string | null;
   /** Ids of the board's labels. */
   labels: string[];
+  /** Ids of the board's members. */
+  assignees: string[];
+  comments: number;
   /** How much of its checklist is done. */
   itemsDone: number;
   items: number;
@@ -150,6 +153,8 @@ export interface List {
 
 /** GET /api/boards/:id, with its lists in order. */
 export interface Board extends BoardSummary {
+  /** Names only, for everyone on it: who can be put on a card. */
+  members: Named[];
   labels: Label[];
   lists: List[];
 }
@@ -223,4 +228,54 @@ export type InviteRequest = PendingInvite;
 /** GET /api/invites: those for the person asking. POST /api/invites/:id/accept answers with a BoardSummary. */
 export interface InviteList {
   invites: { id: string; board: string; inviter: string; inviterEmail: string; role: PendingInvite['role'] }[];
+}
+
+// Cards have people on them: PUT and DELETE /api/cards/:id/assignees/:userId. 404 `member_gone` for someone
+// who is not on the board.
+
+export interface Named {
+  id: string;
+  name: string;
+}
+
+export interface Comment {
+  id: string;
+  text: string;
+  /** When it was written, in milliseconds. */
+  at: number;
+  edited: boolean;
+  /** Null once the account is gone. */
+  by: Named | null;
+}
+
+/** GET /api/cards/:id/comments, oldest first: the newest 50, or the 50 before the one named by `?before=`. */
+export interface CommentList {
+  comments: Comment[];
+  /** Whether there are older ones. */
+  more: boolean;
+}
+
+/** POST /api/cards/:id/comments. PATCH /api/comments/:id takes `text`, from its writer only; owners of the
+ *  board may DELETE anyone's. */
+export interface CommentRequest {
+  id: string;
+  text: string;
+}
+
+export type NoticeKind = 'joined' | 'declined' | 'role' | 'removed' | 'assigned' | 'comment';
+
+/** GET /api/notifications, newest first. POST /api/notifications/read takes `upTo`, the id of the newest seen. */
+export interface NoticeList {
+  notices: {
+    id: string;
+    kind: NoticeKind;
+    /** Whose doing it was; null once the account is gone. */
+    by: string | null;
+    boardId: string;
+    cardId: string | null;
+    /** The title of the card, or else of the board, as it was then. */
+    about: string;
+    at: number;
+    read: boolean;
+  }[];
 }

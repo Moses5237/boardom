@@ -1,10 +1,11 @@
 import { currentSession, watchSession } from './api.ts';
 
-// Descriptions that were typed and not saved yet. They survive a reload, in this tab only.
+// Descriptions and comments that were typed and not saved yet. They survive a reload, in this tab only.
+// A card's description goes by the card's id; its comments by `card/new` or `card/` and the comment's id.
 
 export interface Draft {
   text: string;
-  /** Of the description it was started from. */
+  /** Of the description it was started from. Comments have none: 0. */
   revision: number;
 }
 
@@ -13,7 +14,7 @@ const keyOf = (userId: string, boardId: string, cardId: string) => `${PREFIX}${u
 
 const keys = () => Object.keys(sessionStorage).filter((key) => key.startsWith(PREFIX));
 
-/** The cards of a board that have one. */
+/** What on a board has one. */
 export function draftsOn(userId: string, boardId: string): string[] {
   const start = keyOf(userId, boardId, '');
   return keys()
@@ -39,6 +40,16 @@ export function keepDraft(userId: string, boardId: string, cardId: string, draft
   } catch {
     // No room, or storage is switched off: the text is still in the box.
   }
+}
+
+export const cardOf = (key: string) => key.split('/')[0] ?? key;
+
+/** What of one card has one: its description, a new comment, a comment being changed. */
+export const draftsOnCard = (userId: string, boardId: string, cardId: string) =>
+  draftsOn(userId, boardId).filter((key) => cardOf(key) === cardId);
+
+export function dropCardDrafts(userId: string, boardId: string, cardId: string): void {
+  for (const key of draftsOnCard(userId, boardId, cardId)) keepDraft(userId, boardId, key, null);
 }
 
 export function dropDraftsOn(userId: string, boardId: string): void {

@@ -1,4 +1,5 @@
 import type { BoardSummary, User } from '../../shared/src/api.ts';
+import { Bell } from './bell.tsx';
 import { Link } from './form.tsx';
 import { Icon, Logo } from './icons.tsx';
 import { initials } from './initials.ts';
@@ -24,11 +25,12 @@ export function SidePanel({ path, user, boards }: SidePanelProps) {
           <Icon name="boards" /> {strings.allBoards}
         </Link>
         {boards.map((b) => (
-          <Link key={b.id} to={`/b/${b.id}`} current={here(`/b/${b.id}`)}>
+          <Link key={b.id} to={`/b/${b.id}`} current={path.startsWith(`/b/${b.id}`) ? 'page' : undefined}>
             <i className={`swatch ${tintOf(b.id)}`} /> <span>{b.title}</span>
           </Link>
         ))}
       </nav>
+      <Bell path={path} />
       <Link to="/account" className="me" current={here('/account')}>
         <span className="avatar" aria-hidden="true">
           {initials(user.name)}

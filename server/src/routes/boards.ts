@@ -39,20 +39,25 @@ import type { ById } from './common.ts';
 const status = { type: 'string', enum: ['waiting', 'working', 'done'] satisfies Status[] };
 const due = { type: ['string', 'null'], format: 'date', maxLength: 10 };
 
-interface CardRow extends Omit<Card, 'labels'> {
+interface CardRow extends Omit<Card, 'labels' | 'assignees'> {
   listId: string;
   labels: string;
+  assignees: string;
 }
 
 const CARDS = `SELECT c.list_id AS listId, c.id, c.title, c.status, c.due,
     (SELECT json_group_array(label_id) FROM card_labels WHERE card_id = c.id) AS labels,
+    (SELECT json_group_array(user_id) FROM card_assignees WHERE card_id = c.id) AS assignees,
+    (SELECT count(*) FROM comments WHERE card_id = c.id) AS comments,
     (SELECT count(*) FROM checklist_items WHERE card_id = c.id AND done = 1) AS itemsDone,
     (SELECT count(*) FROM checklist_items WHERE card_id = c.id) AS items
   FROM cards c`;
 
 /** A card without the list it was read with. */
-function alone({ id, title, status, due, labels, itemsDone, items }: Card): Card {
-  return { id, title, status, due, labels, itemsDone, items };
+function alone(row: Card & { listId?: string }): Card {
+  const card = { ...row };
+  delete card.listId;
+  return card;
 }
 
 export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
@@ -102,10 +107,15 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
       if (found) found.push(card);
       else inList.set(listId, [card]);
     }
+    const members = db.prepare(
+      `SELECT u.id, u.name FROM board_members m JOIN users u ON u.id = m.user_id
+       WHERE m.board_id = ? ORDER BY u.name COLLATE NOCASE, u.id`,
+    );
     const labels = db.prepare('SELECT id, name, colour FROM labels WHERE board_id = ? ORDER BY created_at, id');
     return {
       ...board,
       role,
+      members: members.all(boardId) as unknown as Board['members'],
       labels: labels.all(boardId) as unknown as Label[],
       lists: (lists as unknown as { id: string; title: string }[]).map((l) => ({
         ...l,
@@ -158,7 +168,11 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   function readCards(which: string, id: string): (Card & { listId: string })[] {
     const rows = db.prepare(`${CARDS} ${which} ORDER BY c.position, c.id`).all(id) as unknown as CardRow[];
-    return rows.map((row) => ({ ...row, labels: JSON.parse(row.labels) as string[] }));
+    return rows.map((row) => ({
+      ...row,
+      labels: JSON.parse(row.labels) as string[],
+      assignees: JSON.parse(row.assignees) as string[],
+    }));
   }
 
   function readList(id: string): List {
@@ -217,7 +231,17 @@ export function boardRoutes(app: FastifyInstance, ctx: Ctx): void {
           ctx.now(),
         );
         reply.code(201);
-        return { id, title: wanted, status: 'waiting', due: null, labels: [], itemsDone: 0, items: 0 };
+        return {
+          id,
+          title: wanted,
+          status: 'waiting',
+          due: null,
+          labels: [],
+          assignees: [],
+          comments: 0,
+          itemsDone: 0,
+          items: 0,
+        };
       });
     },
   );

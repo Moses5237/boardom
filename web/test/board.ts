@@ -6,6 +6,8 @@ export const aCard = (id: string): Card => ({
   status: 'waiting',
   due: null,
   labels: [],
+  assignees: [],
+  comments: 0,
   itemsDone: 0,
   items: 0,
   details: { description: '', revision: 0, checklist: [] },
@@ -17,6 +19,7 @@ export const aBoard = (): Board => ({
   title: 'Home',
   role: 'owner',
   labels: [],
+  members: [],
   lists: [
     { id: 'todo', title: 'todo', cards: ['a', 'b', 'c'].map(aCard) },
     { id: 'done', title: 'done', cards: [] },

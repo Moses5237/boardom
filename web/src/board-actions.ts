@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ChecklistItem, ItemChange, Label, Place, Status } from '../../shared/src/api.ts';
+import type { ChecklistItem, ItemChange, Label, Named, Place, Status } from '../../shared/src/api.ts';
 import { CallError } from './call-error.ts';
 import {
   addCard,
@@ -17,12 +17,13 @@ import {
   removeLabel,
   removeList,
   renameList,
+  setAssignee,
   setLabel,
 } from './board-changes.ts';
 import { forgetBoard } from './board-state.ts';
 import type { Card } from './board-changes.ts';
 import type { BoardStore } from './board-store.ts';
-import { keepDraft } from './drafts.ts';
+import { dropCardDrafts } from './drafts.ts';
 import { go } from './navigation.ts';
 import { strings } from './strings.ts';
 
@@ -54,7 +55,7 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
     });
   /** What was typed for cards that are gone goes too. */
   const dropDrafts = (cards: Card[]) => (saved: boolean) => {
-    if (saved) for (const { id } of cards) keepDraft(store.userId, boardId, id, null);
+    if (saved) for (const { id } of cards) dropCardDrafts(store.userId, boardId, id);
   };
   /** Tells what was done once it is saved; a refusal has its own message. */
   const tellWhen = (saved: Promise<boolean>, news: News) => {
@@ -78,6 +79,8 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
         status: 'waiting',
         due: null,
         labels: [],
+        assignees: [],
+        comments: 0,
         itemsDone: 0,
         items: 0,
         details: { description: '', revision: 0, checklist: [] },
@@ -100,6 +103,16 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
     },
     setDue: (card: Card, due: string | null) => {
       void sendCard(card, strings.dueOf(card.title), { due });
+    },
+    setAssignee: (card: Card, { id, name }: Named, on: boolean) => {
+      void store.change({
+        label: strings.assigneeOn(name, card.title),
+        apply: (b) => setAssignee(b, card.id, id, on),
+        send: (request) => {
+          const path = `cards/${card.id}/assignees/${id}`;
+          return on ? request('PUT', path) : evenIfGone(request('DELETE', path));
+        },
+      });
     },
     setLabel: (card: Card, label: Label, on: boolean) => {
       void store.change({
@@ -256,7 +269,7 @@ function actionsOn(store: BoardStore, boardId: string, tell: (news: News) => voi
           dropDrafts(cards)(true);
           forgetBoard(boardId);
           // By then the person may be on another page.
-          if (window.location.pathname === `/b/${boardId}`) go('/', 'replace');
+          if (window.location.pathname.startsWith(`/b/${boardId}`)) go('/', 'replace');
         });
     },
   };

@@ -1,8 +1,10 @@
-import type { Label } from '../../shared/src/api.ts';
+import type { Label, Named } from '../../shared/src/api.ts';
 import type { Card } from './board-changes.ts';
 import { dayText, today } from './days.ts';
 import { Icon } from './icons.tsx';
+import { initials } from './initials.ts';
 import { strings } from './strings.ts';
+import { tintOf } from './tint.ts';
 
 export function Chip({ label }: { label: Label }) {
   return <span className={`chip ${label.colour}`}>{label.name}</span>;
@@ -25,9 +27,39 @@ export function Due({ card }: { card: Card }) {
   );
 }
 
-/** What else a card says on the board: its labels, due date and checklist. */
-export function CardFacts({ card, labels }: { card: Card; labels: Label[] }) {
-  if (!card.due && !card.items && !card.labels.length) return null;
+export function Face({ id, name }: Named) {
+  return (
+    <span className={`avatar ${tintOf(id)}`} aria-hidden="true">
+      {initials(name)}
+    </span>
+  );
+}
+
+const FACES = 3;
+
+/** A few people as small round faces, and how many more there are. */
+export function Faces({ people }: { people: Named[] }) {
+  const more = people.length - FACES;
+  return (
+    <span className="faces" aria-hidden="true">
+      {people.slice(0, FACES).map((p) => (
+        <Face key={p.id} {...p} />
+      ))}
+      {more > 0 && <span className="avatar">+{more}</span>}
+    </span>
+  );
+}
+
+interface FactsProps {
+  card: Card;
+  labels: Label[];
+  members: Named[];
+}
+
+/** What else a card says on the board: labels, due date, checklist, comments and who is on it. */
+export function CardFacts({ card, labels, members }: FactsProps) {
+  const people = members.filter((m) => card.assignees.includes(m.id));
+  if (!card.due && !card.items && !card.labels.length && !card.comments && !people.length) return null;
   return (
     <div className="facts">
       {labels
@@ -40,6 +72,18 @@ export function CardFacts({ card, labels }: { card: Card; labels: Label[] }) {
         <span className={card.itemsDone === card.items ? 'fact all-done' : 'fact'}>
           <Icon name="check" /> {strings.itemsDone(card.itemsDone, card.items)}
         </span>
+      )}
+      {card.comments > 0 && (
+        <span className="fact">
+          <Icon name="comment" /> <span aria-hidden="true">{card.comments}</span>
+          <span className="unseen">{strings.commentCount(card.comments)}</span>
+        </span>
+      )}
+      {people.length > 0 && (
+        <>
+          <span className="unseen">{strings.onCard(people.map((p) => p.name).join(', '))}</span>
+          <Faces people={people} />
+        </>
       )}
     </div>
   );

@@ -131,6 +131,40 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX invites_email ON invites(email);
   CREATE INDEX invites_inviter ON invites(inviter_id);
   `,
+  // 5: who is on a card, comments, and news for people. A comment outlives its writer's account.
+  `
+  CREATE TABLE card_assignees (
+    card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (card_id, user_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX card_assignees_user ON card_assignees(user_id);
+  CREATE TABLE comments (
+    id         TEXT PRIMARY KEY,
+    card_id    TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    user_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
+    text       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    edited     INTEGER NOT NULL DEFAULT 0 CHECK (edited IN (0, 1))
+  ) STRICT;
+  CREATE INDEX comments_card ON comments(card_id, created_at, id);
+  CREATE INDEX comments_user ON comments(user_id);
+  CREATE TABLE notices (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('joined', 'declined', 'role', 'removed', 'assigned', 'comment')),
+    actor_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+    board_id   TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    card_id    TEXT REFERENCES cards(id) ON DELETE CASCADE,
+    about      TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    read       INTEGER NOT NULL DEFAULT 0 CHECK (read IN (0, 1))
+  ) STRICT;
+  CREATE INDEX notices_user ON notices(user_id, created_at);
+  CREATE INDEX notices_actor ON notices(actor_id);
+  CREATE INDEX notices_board ON notices(board_id);
+  CREATE INDEX notices_card ON notices(card_id);
+  `,
 ];
 
 /** How long a write waits for another process's write before it fails. */
